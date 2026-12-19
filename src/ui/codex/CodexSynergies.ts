@@ -21,7 +21,7 @@ export interface SynergyRecipe {
 
 export function getSynergiesForTower(type: TowerType): readonly SynergyRecipe[] {
   const lbl = TOWER_CONFIGS[type].label.toUpperCase();
-  const isSupport = type === 'sandbox' || type === 'emp' || type === 'honeypot' || type === 'nanite';
+  const isSupport = type === 'sandbox' || type === 'emp' || type === 'honeypot' || type === 'nanite' || type === 'scanner';
   const partnerA: TowerType = isSupport ? 'firewall' : 'sandbox';
   const partnerB: TowerType = isSupport ? 'railgun' : 'emp';
 

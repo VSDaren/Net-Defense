@@ -5,6 +5,7 @@ export interface PlayerModifiers {
   splashRadius: number; slowDuration: number; shieldDamage: number; bossDamage: number;
   costMult: number; cpuKillMult: number; cryptoMult: number; skillCdMult: number;
   coreDamageTakenMult: number; waveRepair: number; empResist: number;
+  debuffEffectResist: number; debuffDurationResist: number;
 }
 
 export interface EnemyModifiers {
@@ -33,6 +34,7 @@ export function createDefaultModifiers(): RunModifiers {
       towerDamage: 1, fireRate: 1, range: 1, critChance: 0, splashRadius: 0,
       slowDuration: 1, shieldDamage: 1, bossDamage: 1, costMult: 1, cpuKillMult: 1,
       cryptoMult: 1, skillCdMult: 1, coreDamageTakenMult: 1, waveRepair: 0, empResist: 0,
+      debuffEffectResist: 0, debuffDurationResist: 0,
     },
     enemy: {
       hpMult: 1, speedMult: 1, armor: 0, shieldMult: 1, regenPerSec: 0, evasion: 0,
@@ -59,6 +61,8 @@ export function applyCardEffect(mods: RunModifiers, card: ProtocolCard, target: 
     p.skillCdMult = Math.max(0.45, p.skillCdMult);
     p.critChance = Math.min(0.75, Math.max(0, p.critChance));
     p.empResist = Math.min(0.8, Math.max(0, p.empResist));
+    p.debuffEffectResist = Math.min(0.75, Math.max(0, p.debuffEffectResist));
+    p.debuffDurationResist = Math.min(0.75, Math.max(0, p.debuffDurationResist));
     p.coreDamageTakenMult = Math.max(0.4, p.coreDamageTakenMult);
     return { player: p, enemy: { ...mods.enemy } };
   }
@@ -83,7 +87,7 @@ export const PROTOCOL_CARDS: readonly ProtocolCard[] = [
   { id: 'cmb_6', name: 'Criogenia Sandbox', category: 'COMBATE', playerDesc: '+35% Duración de Slow', enemyDesc: '+18% Resistencia a Slow', playerMod: { slowDuration: 0.35 }, enemyMod: { slowResist: 0.18 } },
   { id: 'cmb_7', name: 'Rompe-Cifrado', category: 'COMBATE', playerDesc: '+45% Daño a Escudos', enemyDesc: '+35% Escudos enemigos', playerMod: { shieldDamage: 0.45 }, enemyMod: { shieldMult: 0.35 } },
   { id: 'cmb_8', name: 'Protocolo Titán', category: 'COMBATE', playerDesc: '+25% Daño a Jefes', enemyDesc: '+24% HP de Jefes', playerMod: { bossDamage: 0.25 }, enemyMod: { bossHpMult: 0.24 } },
-  { id: 'cmb_9', name: 'Aislador EMP', category: 'COMBATE', playerDesc: '+35% Resistencia a EMP', enemyDesc: '+15% Frecuencia de Spawn', playerMod: { empResist: 0.35 }, enemyMod: { spawnRateMult: 0.15 } },
+  { id: 'cmb_9', name: 'Aislador EMP', category: 'COMBATE', playerDesc: '+35% Resist. EMP y -30% Debuffs', enemyDesc: '+15% Frecuencia de Spawn', playerMod: { empResist: 0.35, debuffEffectResist: 0.30, debuffDurationResist: 0.30 }, enemyMod: { spawnRateMult: 0.15 } },
 
   // 9 RED / ECONOMÍA
   { id: 'eco_1', name: 'Subsidio Kernel', category: 'RED_ECONOMIA', playerDesc: '-14% Costo de torres/mejoras', enemyDesc: '-10% CPU por baja', playerMod: { costMult: -0.14 }, enemyMod: { cpuDropPenalty: 0.1 } },

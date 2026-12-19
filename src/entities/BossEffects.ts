@@ -59,6 +59,54 @@ export function applyBossHiveShield(scene: Phaser.Scene, enemies: readonly Enemy
   }
 }
 
+export function drawThresholdTelegraphField(
+  g: Phaser.GameObjects.Graphics,
+  kind: 'worm_boss' | 'trojan_boss',
+  pos: { readonly x: number; readonly y: number },
+  clockMs: number,
+  targets: readonly Tower[],
+): void {
+  g.clear();
+  const pulse = 0.5 + 0.5 * Math.sin(clockMs * 0.018);
+  if (kind === 'worm_boss') {
+    g.lineStyle(3, NEON_PALETTE.lime, 0.5 + 0.4 * pulse).strokeCircle(pos.x, pos.y, 58 + pulse * 10);
+    for (const tower of targets) {
+      if (!tower.active) { continue; }
+      g.lineStyle(2, NEON_PALETTE.lime, 0.45 + 0.45 * pulse).lineBetween(pos.x, pos.y, tower.x, tower.y);
+      const r = 34 + pulse * 5;
+      g.lineStyle(2.5, NEON_PALETTE.lime, 0.95).strokeCircle(tower.x, tower.y, r);
+      g.lineBetween(tower.x - r - 6, tower.y, tower.x - r + 4, tower.y).lineBetween(tower.x + r - 4, tower.y, tower.x + r + 6, tower.y);
+    }
+    return;
+  }
+  g.lineStyle(3.5, NEON_PALETTE.purple, 0.55 + 0.4 * pulse).strokeCircle(pos.x, pos.y, 62 + pulse * 14);
+  g.lineStyle(2, NEON_PALETTE.crimson, 0.85).strokeCircle(pos.x, pos.y, 44 - pulse * 8);
+}
+
+export function drawThresholdCastLockField(
+  g: Phaser.GameObjects.Graphics,
+  kind: 'worm_boss' | 'trojan_boss',
+  pos: { readonly x: number; readonly y: number },
+  clockMs: number,
+  targets: readonly Tower[],
+): void {
+  g.clear();
+  if (kind === 'worm_boss') {
+    for (let idx = 0; idx < targets.length; idx += 1) {
+      const tower = targets[idx];
+      if (!tower.active) { continue; }
+      const mx = (pos.x + tower.x) * 0.5 + Math.sin(clockMs * 0.02 + idx) * 22;
+      const my = (pos.y + tower.y) * 0.5 + Math.cos(clockMs * 0.02 + idx) * 22;
+      g.lineStyle(5, NEON_PALETTE.lime, 0.3).beginPath().moveTo(pos.x, pos.y).lineTo(mx, my).lineTo(tower.x, tower.y).strokePath();
+      g.lineStyle(2.2, NEON_PALETTE.white, 0.95).beginPath().moveTo(pos.x, pos.y).lineTo(mx, my).lineTo(tower.x, tower.y).strokePath();
+      const k = (clockMs * 0.004 + idx * 0.25) % 1;
+      g.fillStyle(NEON_PALETTE.lime, 1).fillCircle(pos.x + (tower.x - pos.x) * k, pos.y + (tower.y - pos.y) * k, 4.5);
+    }
+    return;
+  }
+  g.lineStyle(4, NEON_PALETTE.magenta, 0.9).strokeCircle(pos.x, pos.y, 66);
+}
+
 export function applyBossQuantumInvert(
   scene: Phaser.Scene, bossX: number, bossY: number, radius: number, towers: readonly Tower[],
 ): boolean {

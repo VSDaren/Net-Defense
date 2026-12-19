@@ -12,7 +12,7 @@ const SIM_LEFT = -SIM_W / 2 + 14; const SIM_RIGHT = SIM_W / 2 - 14;
 const TRACK_Y = 78; const TOWER_Y_OFF = 26; const RANGE_SCALE = 0.44;
 const TOWER_KEY: Record<TowerType, TowerSpriteKey> = {
   firewall: 'FIREWALL', sandbox: 'SANDBOX', antivirus: 'ANTIVIRUS', emp: 'EMP',
-  tesla: 'TESLA', honeypot: 'HONEYPOT', railgun: 'RAILGUN', nanite: 'NANITE',
+  tesla: 'TESLA', honeypot: 'HONEYPOT', railgun: 'RAILGUN', nanite: 'NANITE', scanner: 'SCANNER',
 };
 const DRONE_KEYS: readonly EnemySpriteKey[] = ['DDOS', 'ENCRYPTED', 'RANSOMWARE'];
 
@@ -159,8 +159,8 @@ export class SynergySimulatorModal {
       const ty = n.y + TOWER_Y_OFF;
       const cfg = TOWER_CONFIGS[n.type];
       const { baseKey, turretKey } = SpriteFactory.resolveTowerTextures(this.scene, TOWER_KEY[n.type], cfg.color);
-      const base = this.scene.add.image(n.x, ty, baseKey).setScale(0.82);
-      const turret = this.scene.add.image(n.x, ty, turretKey).setScale(0.82);
+      const base = SpriteFactory.applyHiResSize(this.scene.add.image(n.x, ty, baseKey), baseKey, 0.78);
+      const turret = SpriteFactory.applyHiResSize(this.scene.add.image(n.x, ty, turretKey), turretKey, 0.78);
       this.simEntityLayer.add([base, turret]);
       const rangeMult = rec.simKind === 'BASTION' && n.isPrimary ? 1.18 : 1;
       const fireMult = (rec.simKind === 'MESH' || rec.simKind === 'BASTION') ? 1.15 : 1;
@@ -172,7 +172,8 @@ export class SynergySimulatorModal {
 
     for (let i = 0; i < 3; i += 1) {
       const sx = Phaser.Math.Clamp(SIM_LEFT + i * 52, SIM_LEFT, SIM_RIGHT);
-      const sprite = this.scene.add.image(sx, TRACK_Y, SPRITE_KEYS.enemy(DRONE_KEYS[i])).setScale(0.86);
+      const ek = SPRITE_KEYS.enemy(DRONE_KEYS[i]);
+      const sprite = SpriteFactory.applyHiResSize(this.scene.add.image(sx, TRACK_Y, ek), ek, 0.82);
       this.simEntityLayer.add(sprite);
       const maxHp = 120 + i * 55;
       this.simDrones.push({ x: sx, hp: maxHp, maxHp, speed: 68 - i * 8, slowMs: 0, empMs: 0, ampFlashMs: 0, sprite });

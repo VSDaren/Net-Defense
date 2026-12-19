@@ -27,7 +27,7 @@ interface SkillButtonHandle {
   cooldownMs: number;
 }
 const SKILL_SHORT_LABELS: Readonly<Record<SkillId, string>> = {
-  PURGE: 'PURGE', PACKET_FILTER: 'FILTER', EMP_BLACKOUT: 'EMP',
+  HYDRA_ATTACK: 'HYDRA', PURGE: 'PURGE', PACKET_FILTER: 'FILTER', EMP_BLACKOUT: 'EMP',
   ZERO_DAY_EXPLOIT: 'EXPLOIT', BANDWIDTH_OVERCLOCK: 'OVERCLK', BLACKHOLE_ROUTING: 'B-HOLE',
 };
 
@@ -43,6 +43,7 @@ export class UIScene extends Phaser.Scene {
   private activeCinematic: BossCinematic | null = null;
   private currentSpeed: 1 | 2 = 1; private lastIntegrity = 100; private currentWave = 1; private currentTotalWaves = 5; private currentPhase = 1;
   private currentSkillCdMult = 1; private currentModifiers: RunModifiers = createDefaultModifiers();
+  private hydraTargeting = false;
 
   constructor() { super({ key: 'UIScene' }); }
 
@@ -87,6 +88,14 @@ export class UIScene extends Phaser.Scene {
 
   public openTowerMenu(selection: TowerMenuSelection): void { if (!this.isModalOpen()) { this.towerMenu.open(selection); } }
   public closeTowerMenu(): void { this.towerMenu.close(false); }
+  public triggerAlertBanner(text: string, colorHex: string): void {
+    if (!this.bossBar) { return; }
+    if (!this.bossBar.lastState) {
+      this.bossBar.container.setVisible(true); this.bossBar.bar.clear();
+      this.bossBar.text.setText(''); this.bossBar.hpText.setText(''); this.bossBar.archText.setText('');
+    }
+    showBossAbilityAlert(this, this.bossBar, text, colorHex);
+  }
   public isModalOpen(): boolean { return Boolean(this.compromisedModal || this.phaseVictoryModal || this.protocolDraftModal || this.modsModal || this.pauseModal || this.activeCinematic || this.codex?.isOpen); }
   public playBossDefeatCinematic(info: BossCinematicInfo, onComplete: () => void): void {
     this.closeTowerMenu(); this.activeCinematic?.destroy();
@@ -120,6 +129,11 @@ export class UIScene extends Phaser.Scene {
       container.on('pointerdown', (p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
         markUiInputConsumed(p); ev.stopPropagation();
         if (handle.cooldownMs > 0) { return; }
+        if (id === 'HYDRA_ATTACK') {
+          this.closeTowerMenu(); (this.scene.get('GameScene') as GameScene).clearSelection();
+          this.game.events.emit('trigger-skill', id);
+          return;
+        }
         handle.cooldownMs = Math.round(handle.maxCooldownMs * this.currentSkillCdMult);
         this.refreshSkillButtons(); this.game.events.emit('trigger-skill', id);
       });
@@ -142,7 +156,7 @@ export class UIScene extends Phaser.Scene {
     const sub = `Oleadas ${(phase - 1) * 5 + 1}-${phase * 5} neutralizadas. Red lista para expansión.`;
     this.phaseVictoryModal = createNeonModal(this, `SUBRED ASEGURADA (FASE ${phase})`, sub, NEON_PALETTE.green, [
       { label: `Continuar Expansión (Fase ${phase + 1})`, x: 485, color: NEON_PALETTE.green, onClick: () => { this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null; this.game.events.emit('expand-next-phase'); } },
-      { label: 'Salir al Menú (Guardar)', x: 795, color: NEON_PALETTE.cyan, onClick: () => { this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null; (this.scene.get('GameScene') as GameScene).saveAndExit(); } },
+      { label: 'Salir al Menú (Guardar)', x: 795, color: NEON_PALETTE.cyan, onClick: () => { this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null; (this.scene.get('GameScene') as GameScene).saveAndExit(true); } },
     ]);
     layoutNeonModal(this.phaseVictoryModal, getUiMetrics(this));
   }
@@ -154,17 +168,25 @@ export class UIScene extends Phaser.Scene {
       ['open-protocol-draft', (p: ProtocolDraftPayload) => this.showProtocolDraftModal(p)],
       ['protocol-draft-applied', (p: { gained: string; enemyMut: string }) => this.showDraftFeedback(p.gained, p.enemyMut)],
       ['cryptos-gained', (p: { amount: number; label?: string }) => this.showCryptoPopup(p.amount, p.label)],
-      ['boss-ability-alert', (p: BossAlertPayload) => { if (this.bossBar) { showBossAbilityAlert(this, this.bossBar, p.text, p.colorHex); } }],
+      ['boss-ability-alert', (p: BossAlertPayload) => this.triggerAlertBanner(p.text, p.colorHex)],
       ['targeted-skill-status', (p: TargetedSkillsPayload) => this.targetedButtons.applyStatus(p)],
+      ['hydra-targeting-changed', (active: boolean) => { this.hydraTargeting = active; this.refreshSkillButtons(); }],
+      ['hydra-deployed', () => {
+        this.hydraTargeting = false; const h = this.skillButtons.find((b) => b.id === 'HYDRA_ATTACK');
+        if (h) { h.cooldownMs = Math.round(h.maxCooldownMs * this.currentSkillCdMult); }
+        this.refreshSkillButtons();
+      }],
     ];
     handlers.forEach(([ev, fn]) => this.game.events.on(ev, fn));
     const unsubMedia = externalMediaBridge.subscribe(() => this.topHud.refreshAudio(!soundFX.muted, musicEngine.isEnabled()));
     const onResize = (): void => this.layoutUi();
     this.scale.on(Phaser.Scale.Events.RESIZE, onResize);
     const onKeyDown = (ev: KeyboardEvent): void => {
-      if (ev.key >= '1' && ev.key <= '8' && !this.isModalOpen() && this.towerMenu.handleHotkey(Number(ev.key))) { return; }
+      if (ev.key === 'F9') { this.openContactSheetFromGame(); return; }
+      if (ev.key >= '1' && ev.key <= '9' && !this.isModalOpen() && this.towerMenu.handleHotkey(Number(ev.key))) { return; }
       if (ev.key === 'Escape' && this.codex.closeTopLayer()) { return; }
       if (ev.key === 'Escape' && this.targetedButtons.targeting) { this.game.events.emit('targeted-skill-cancel'); return; }
+      if (ev.key === 'Escape' && this.hydraTargeting) { this.game.events.emit('hydra-skill-cancel'); return; }
       if (ev.key === 'Escape' || ev.key === 'p' || ev.key === 'P') { this.togglePauseModal(); }
     };
     this.input.keyboard?.on('keydown', onKeyDown);
@@ -203,9 +225,13 @@ export class UIScene extends Phaser.Scene {
 
   private refreshSkillButtons(): void {
     for (const s of this.skillButtons) {
-      const ready = s.cooldownMs <= 0; drawPurgeButtonVisual(s.ring, s.cooldownMs, s.maxCooldownMs, this.skillPulsePhase, s.color);
-      s.subText.setText(ready ? 'LISTO' : `${Math.ceil(s.cooldownMs / 1000)}s`).setColor(ready ? `#${s.color.toString(16).padStart(6, '0')}` : '#8d9bb3');
-      s.container.setAlpha(ready ? 1 : 0.72); if (s.container.input) { s.container.input.enabled = ready; }
+      const ready = s.cooldownMs <= 0;
+      const isHydraAim = s.id === 'HYDRA_ATTACK' && this.hydraTargeting;
+      drawPurgeButtonVisual(s.ring, s.cooldownMs, s.maxCooldownMs, this.skillPulsePhase, s.color);
+      if (isHydraAim) { s.ring.lineStyle(4, NEON_PALETTE.white, 0.95).strokeCircle(0, 0, 49); }
+      s.subText.setText(isHydraAim ? 'APUNTA' : ready ? 'LISTO' : `${Math.ceil(s.cooldownMs / 1000)}s`)
+        .setColor(isHydraAim ? '#ffffff' : ready ? `#${s.color.toString(16).padStart(6, '0')}` : '#8d9bb3');
+      s.container.setAlpha(ready || isHydraAim ? 1 : 0.72); if (s.container.input) { s.container.input.enabled = ready || isHydraAim; }
     }
     this.targetedButtons.redraw(this.skillPulsePhase);
   }
@@ -225,13 +251,18 @@ export class UIScene extends Phaser.Scene {
     if (this.pauseModal) { this.pauseModal.destroy(); this.pauseModal = null; this.game.events.emit('set-paused', false); return; }
     this.closeTowerMenu(); this.game.events.emit('set-paused', true);
     this.pauseModal = createNeonModal(this, '// SYSTEM PAUSED //', `FASE ${this.currentPhase}  ·  OLEADA ${this.currentWave}/${this.currentTotalWaves}`, NEON_PALETTE.yellow, [
-      { label: '[ REANUDAR ]', x: 422, color: NEON_PALETTE.green, onClick: () => this.togglePauseModal() },
-      { label: '[ NET-CODEX ]', x: 640, color: NEON_PALETTE.cyan, onClick: () => this.codex.open() },
-      { label: '[ REINICIAR SISTEMA ]', x: 858, color: NEON_PALETTE.red, onClick: () => { this.pauseModal?.destroy(); this.pauseModal = null; this.game.events.emit('restart-game'); } },
+      { label: '[ REANUDAR ]', color: NEON_PALETTE.green, onClick: () => this.togglePauseModal() },
+      { label: '[ NET-CODEX ]', color: NEON_PALETTE.cyan, onClick: () => this.codex.open() },
+      { label: '[ SPRITES F9 ]', color: NEON_PALETTE.lime, onClick: () => this.openContactSheetFromGame() },
+      { label: '[ REINICIAR ]', color: NEON_PALETTE.red, onClick: () => { this.pauseModal?.destroy(); this.pauseModal = null; this.game.events.emit('restart-game'); } },
+      { label: '[ GUARDAR Y SALIR AL MENÚ ]', color: NEON_PALETTE.yellow, onClick: () => { this.pauseModal?.destroy(); this.pauseModal = null; (this.scene.get('GameScene') as GameScene).saveAndExit(false); } },
     ]);
     layoutNeonModal(this.pauseModal, getUiMetrics(this));
   }
 
+  private openContactSheetFromGame(): void {
+    this.closeTowerMenu(); this.scene.sleep('GameScene'); this.scene.sleep('UIScene'); this.scene.launch('ContactSheetScene', { returnScene: 'GameScene' });
+  }
   private toggleModsModal(): void {
     if (this.compromisedModal || this.phaseVictoryModal || this.protocolDraftModal) { return; }
     if (this.modsModal) { this.modsModal.destroy(); this.modsModal = null; this.game.events.emit('set-paused', false); return; }
@@ -239,12 +270,9 @@ export class UIScene extends Phaser.Scene {
     this.modsModal = createModsSummaryModal(this, this.currentModifiers, () => this.toggleModsModal());
     layoutProtocolModal(this.modsModal, getUiMetrics(this), 860, 470);
   }
-
   private showDraftFeedback(gained: string, enemyMut: string): void {
     const m = getUiMetrics(this);
-    const txt = this.add.text(m.width / 2, 130 * m.uiScale, `+ ${gained}\nENEMIGOS: ${enemyMut}`, {
-      fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#00f0ff', stroke: '#040914', strokeThickness: 4, align: 'center',
-    }).setOrigin(0.5).setDepth(28).setScale(m.uiScale);
+    const txt = this.add.text(m.width / 2, 130 * m.uiScale, `+ ${gained}\nENEMIGOS: ${enemyMut}`, { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#00f0ff', stroke: '#040914', strokeThickness: 4, align: 'center' }).setOrigin(0.5).setDepth(28).setScale(m.uiScale);
     this.tweens.add({ targets: txt, y: 92 * m.uiScale, alpha: 0, duration: 2600, ease: 'Cubic.easeOut', onComplete: () => txt.destroy() });
   }
 }

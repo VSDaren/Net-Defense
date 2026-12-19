@@ -7,6 +7,31 @@ export const BANDWIDTH_FIRE_MULT = 1.6;
 export const BANDWIDTH_RANGE_MULT = 1.25;
 export const RELAY_DAMAGE_MULT = 1.2;
 
+export function drawTowerDisabledSparks(
+  g: Phaser.GameObjects.Graphics,
+  empBadge: Phaser.GameObjects.Text,
+  sparkPhase: number,
+): void {
+  empBadge.setAlpha(0.65 + 0.35 * Math.abs(Math.sin(sparkPhase)));
+  g.clear();
+  g.lineStyle(2, 0x2890ff, 0.85).strokeCircle(0, 0, 26);
+  for (let i = 0; i < 3; i += 1) {
+    const a = sparkPhase + i * 2.1;
+    const r1 = 10 + ((i * 7) % 10);
+    const r2 = 24 + Math.sin(sparkPhase * 2 + i) * 6;
+    const mx = Math.cos(a + 0.25) * ((r1 + r2) * 0.5);
+    const my = Math.sin(a + 0.25) * ((r1 + r2) * 0.5);
+    g.lineStyle(2, i % 2 === 0 ? NEON_PALETTE.cyan : NEON_PALETTE.white, 0.95);
+    g.beginPath().moveTo(Math.cos(a) * r1, Math.sin(a) * r1).lineTo(mx, my).lineTo(Math.cos(a - 0.15) * r2, Math.sin(a - 0.15) * r2).strokePath();
+  }
+}
+
+export function drawTowerOverclockRings(g: Phaser.GameObjects.Graphics, color: number, level: number): void {
+  g.clear();
+  if (level >= 2) { g.lineStyle(3, color, 0.25).strokeCircle(0, 0, 29).lineStyle(1.5, color, 0.95).strokeCircle(0, 0, 29); }
+  if (level >= 3) { g.lineStyle(3, NEON_PALETTE.white, 0.28).strokeCircle(0, 0, 34).lineStyle(1.5, NEON_PALETTE.white, 0.95).strokeCircle(0, 0, 34); }
+}
+
 export class TowerBuffs {
   public readonly gfx: Phaser.GameObjects.Graphics;
   public fireMult = 1;

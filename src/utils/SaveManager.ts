@@ -22,6 +22,16 @@ export interface MetaProgress {
   cryptos: number;
   unlockedSkills: string[];
   equippedSkills: string[];
+  scannerScans: number;
+}
+
+export const SCANNER_MAX_COST_CPU = 2500;
+
+export function getScannerScanCost(totalScans: number): number {
+  const scans = Math.max(0, Math.floor(totalScans));
+  if (scans < 100) { return 50; }
+  const tier = Math.floor((scans - 100) / 50);
+  return Math.min(SCANNER_MAX_COST_CPU, 150 + 100 * tier + 25 * tier * tier);
 }
 
 const SAVE_KEY = 'net_defense_save_v1';
@@ -107,12 +117,13 @@ export class SaveManager {
   }
 
   public static getMeta(): MetaProgress {
-    const fallback: MetaProgress = { cryptos: 0, unlockedSkills: ['PURGE'], equippedSkills: ['PURGE'] };
+    const fallback: MetaProgress = { cryptos: 0, unlockedSkills: ['PURGE'], equippedSkills: ['PURGE'], scannerScans: 0 };
     try {
       const raw = window.localStorage.getItem(META_KEY);
       if (!raw) { return fallback; }
       const obj = JSON.parse(raw) as Record<string, unknown>;
       const cryptos = typeof obj['cryptos'] === 'number' && obj['cryptos'] >= 0 ? Math.floor(obj['cryptos']) : 0;
+      const scannerScans = typeof obj['scannerScans'] === 'number' && obj['scannerScans'] >= 0 ? Math.floor(obj['scannerScans']) : 0;
       const unlocked = Array.isArray(obj['unlockedSkills'])
         ? obj['unlockedSkills'].filter((x): x is string => typeof x === 'string' && x in ALL_RANGE_SKILLS)
         : [];
@@ -120,10 +131,25 @@ export class SaveManager {
       const equipped = Array.isArray(obj['equippedSkills'])
         ? obj['equippedSkills'].filter((x): x is string => typeof x === 'string' && unlocked.includes(x)).slice(0, MAX_EQUIPPED_SKILLS)
         : ['PURGE'];
-      return { cryptos, unlockedSkills: [...new Set(unlocked)], equippedSkills: [...new Set(equipped)] };
+      return { cryptos, unlockedSkills: [...new Set(unlocked)], equippedSkills: [...new Set(equipped)], scannerScans };
     } catch {
       return fallback;
     }
+  }
+
+  public static getScannerScans(): number {
+    return SaveManager.getMeta().scannerScans;
+  }
+
+  public static getCurrentScannerCost(): number {
+    return getScannerScanCost(SaveManager.getScannerScans());
+  }
+
+  public static incrementScannerScans(): number {
+    const meta = SaveManager.getMeta();
+    meta.scannerScans += 1;
+    SaveManager.saveMeta(meta);
+    return meta.scannerScans;
   }
 
   private static saveMeta(meta: MetaProgress): void {

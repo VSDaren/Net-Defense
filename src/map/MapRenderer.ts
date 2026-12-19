@@ -12,7 +12,7 @@ export class MapRenderer {
   constructor(scene: Phaser.Scene, initialMap: PhaseMapConfig = PHASE_1_MAP, showStaticGrid = true) {
     this.scene = scene;
     this.ensureGridTexture();
-    this.gridTile = scene.add.tileSprite(640, 400, 4800, 3200, 'cyber_grid_tile').setDepth(-11).setVisible(showStaticGrid).disableInteractive();
+    this.gridTile = scene.add.tileSprite(640, 400, 4800, 3200, 'cyber_grid_tile').setTileScale(0.5, 0.5).setDepth(-11).setVisible(showStaticGrid).disableInteractive();
     this.updateGridCoverage(initialMap.bounds);
     this.busGraphics = scene.add.graphics().setDepth(1);
     this.pulseGraphics = scene.add.graphics().setDepth(2);
@@ -101,9 +101,10 @@ export class MapRenderer {
   private ensureGridTexture(): void {
     if (this.scene.textures.exists('cyber_grid_tile')) { return; }
     const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(NEON_PALETTE.background, 1).fillRect(0, 0, 64, 64);
-    g.lineStyle(1, NEON_PALETTE.gridLine, 0.55).lineBetween(0, 0, 64, 0).lineBetween(0, 0, 0, 64);
-    g.generateTexture('cyber_grid_tile', 64, 64);
+    g.fillStyle(NEON_PALETTE.background, 1).fillRect(0, 0, 128, 128);
+    g.lineStyle(2, NEON_PALETTE.gridLine, 0.55).lineBetween(0, 0, 128, 0).lineBetween(0, 0, 0, 128);
+    g.generateTexture('cyber_grid_tile', 128, 128);
+    this.scene.textures.get('cyber_grid_tile').setFilter(Phaser.Textures.FilterMode.LINEAR);
     g.destroy();
   }
 

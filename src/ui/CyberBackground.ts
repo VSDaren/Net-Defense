@@ -43,7 +43,7 @@ export class CyberBackground {
     this.scene = scene;
     this.ensurePcbTexture();
 
-    this.gridTile = scene.add.tileSprite(640, 400, 4800, 3200, PCB_TILE_KEY).setDepth(-10).disableInteractive();
+    this.gridTile = scene.add.tileSprite(640, 400, 4800, 3200, PCB_TILE_KEY).setTileScale(0.5, 0.5).setDepth(-10).disableInteractive();
     this.pulseGfx = scene.add.graphics().setDepth(-9).disableInteractive();
     this.tintOverlay = scene.add.graphics().setDepth(-8).disableInteractive();
 
@@ -187,32 +187,30 @@ export class CyberBackground {
     if (this.scene.textures.exists(PCB_TILE_KEY)) {
       return;
     }
-    const size = 128;
+    const size = 256;
     const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
     g.fillStyle(NEON_PALETTE.background, 1).fillRect(0, 0, size, size);
 
-    // Subtle PCB grid lines
-    g.lineStyle(1, NEON_PALETTE.gridLine, 0.65);
-    g.lineBetween(0, 0, size, 0).lineBetween(0, 64, size, 64);
-    g.lineBetween(0, 0, 0, size).lineBetween(64, 0, 64, size);
+    g.lineStyle(2, NEON_PALETTE.gridLine, 0.65);
+    g.lineBetween(0, 0, size, 0).lineBetween(0, 128, size, 128);
+    g.lineBetween(0, 0, 0, size).lineBetween(128, 0, 128, size);
 
-    // Diagonal PCB traces
-    g.lineStyle(1, NEON_PALETTE.gridLine, 0.35);
-    g.lineBetween(16, 16, 48, 48).lineBetween(80, 112, 112, 80);
+    g.lineStyle(2, NEON_PALETTE.gridLine, 0.35);
+    g.lineBetween(32, 32, 96, 96).lineBetween(160, 224, 224, 160);
 
-    // Faint hexagonal nodes at intersections
-    const nodes = [{ x: 0, y: 0 }, { x: 64, y: 64 }, { x: 64, y: 0 }, { x: 0, y: 64 }];
+    const nodes = [{ x: 0, y: 0 }, { x: 128, y: 128 }, { x: 128, y: 0 }, { x: 0, y: 128 }];
     for (const n of nodes) {
       const pts: Phaser.Math.Vector2[] = [];
       for (let i = 0; i < 6; i += 1) {
         const a = (i * Math.PI) / 3;
-        pts.push(new Phaser.Math.Vector2(n.x + Math.cos(a) * 8, n.y + Math.sin(a) * 8));
+        pts.push(new Phaser.Math.Vector2(n.x + Math.cos(a) * 16, n.y + Math.sin(a) * 16));
       }
-      g.lineStyle(1, NEON_PALETTE.cyan, 0.14).strokePoints(pts, true, true);
-      g.fillStyle(NEON_PALETTE.cyan, 0.18).fillCircle(n.x, n.y, 2);
+      g.lineStyle(2, NEON_PALETTE.cyan, 0.16).strokePoints(pts, true, true);
+      g.fillStyle(NEON_PALETTE.cyan, 0.2).fillCircle(n.x, n.y, 4);
     }
 
     g.generateTexture(PCB_TILE_KEY, size, size);
+    this.scene.textures.get(PCB_TILE_KEY).setFilter(Phaser.Textures.FilterMode.LINEAR);
     g.destroy();
   }
 }

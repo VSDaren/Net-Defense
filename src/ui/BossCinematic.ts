@@ -83,7 +83,7 @@ export class BossCinematic {
     const barH = Math.max(54, Math.round(height * 0.13));
     const availW = Math.max(160, width - safeX * 2);
     const availH = Math.max(90, height - barH * 2 - 28 * uiScale);
-    const scale = Math.max(1, Math.min(availW / BOSS_CINEMATIC_W, availH / BOSS_CINEMATIC_H));
+    const scale = Math.max(0.5, Math.min(availW / BOSS_CINEMATIC_W, availH / BOSS_CINEMATIC_H));
     const viewW = BOSS_CINEMATIC_W * scale;
     const viewH = BOSS_CINEMATIC_H * scale;
     this.baseImgX = width / 2;

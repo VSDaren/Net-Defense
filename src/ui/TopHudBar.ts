@@ -74,7 +74,7 @@ export class TopHudBar {
     this.intText.setText(`${state.integrity}%`).setColor(intColor);
     this.waveText.setText(`O.${state.wave}/${state.totalWaves}`);
     const div = state.diversityCount ?? 0;
-    this.divText.setText(`DIV ${div}/8 (+${div * 3}%)`).setColor(div >= 5 ? '#00ff88' : div >= 3 ? '#00f0ff' : '#9ab4d4');
+    this.divText.setText(`DIV ${div}/9 (+${div * 3}%)`).setColor(div >= 5 ? '#00ff88' : div >= 3 ? '#00f0ff' : '#9ab4d4');
 
     this.speedBtn.text.setText(`${state.speed}x`);
     const rCost = state.repairCost ?? 250;

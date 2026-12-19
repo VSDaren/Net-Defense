@@ -4,7 +4,7 @@ import type { PhaseMapConfig, Point2D } from '../config/mapPhases.ts';
 import type { TowerType } from '../config/gameConfig.ts';
 import type { Tower } from '../entities/Tower.ts';
 
-const SUPPORT: ReadonlySet<TowerType> = new Set<TowerType>(['sandbox', 'emp', 'honeypot', 'nanite']);
+const SUPPORT: ReadonlySet<TowerType> = new Set<TowerType>(['sandbox', 'emp', 'honeypot', 'nanite', 'scanner']);
 const DAMAGE: ReadonlySet<TowerType> = new Set<TowerType>(['firewall', 'antivirus', 'tesla', 'railgun']);
 export const MESH_FIRE_MULT = 1.15;
 export const BASTION_RANGE_MULT = 1.18;

@@ -21,6 +21,7 @@ export class MenuScene extends Phaser.Scene {
   private mediaHudText!: Phaser.GameObjects.Text;
   private arsenal!: ArsenalOverlay;
   private codex!: NetCodexOverlay;
+  private debugBtn!: Phaser.GameObjects.Container;
   private scanY = 0;
 
   constructor() { super({ key: 'MenuScene' }); }
@@ -34,6 +35,9 @@ export class MenuScene extends Phaser.Scene {
     this.createCryptoHud();
     this.createMediaHud();
     this.createMenuButtons();
+    this.debugBtn = this.createTactileButton(0, 0, 224, 42, 'CONTACT SHEET [F9]', '', NEON_PALETTE.lime, () => {
+      soundFX.unlock(); soundFX.playBuild(); this.scene.start('ContactSheetScene', { returnScene: 'MenuScene' });
+    });
     this.arsenal = new ArsenalOverlay(this, () => this.refreshCryptoHud());
     this.codex = new NetCodexOverlay(this);
     this.layoutMenu();
@@ -47,12 +51,17 @@ export class MenuScene extends Phaser.Scene {
 
     const unsubMedia = externalMediaBridge.subscribe((s) => this.refreshMediaHud(s));
     const onResize = (): void => this.layoutMenu();
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === 'F9') { this.scene.start('ContactSheetScene', { returnScene: 'MenuScene' }); }
+    };
     this.scale.on(Phaser.Scale.Events.RESIZE, onResize);
+    this.input.keyboard?.on('keydown', onKeyDown);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       unsubMedia();
       this.arsenal.destroy();
       this.codex.destroy();
       this.scale.off(Phaser.Scale.Events.RESIZE, onResize);
+      this.input.keyboard?.off('keydown', onKeyDown);
     });
   }
 
@@ -79,6 +88,7 @@ export class MenuScene extends Phaser.Scene {
     this.buttonsGroup.setPosition(width / 2, height * 0.66).setScale(contentScale);
     this.cryptoHud.setPosition(width - safeX - 118 * uiScale, 24 + 23 * uiScale).setScale(uiScale);
     this.mediaHud.setPosition(safeX + 104 * uiScale, 24 + 23 * uiScale).setScale(uiScale);
+    this.debugBtn.setPosition(width - safeX - 112 * uiScale, height - 34 * uiScale).setScale(uiScale * 0.88);
     this.arsenal.layout(m);
     this.codex.layout(m);
   }
