@@ -1,7 +1,8 @@
 import type { BossType } from '../config/gameConfig.ts';
 
-export const BOSS_CINEMATIC_W = 160;
-export const BOSS_CINEMATIC_H = 90;
+export const BOSS_CINEMATIC_SCALE = 3;
+export const BOSS_CINEMATIC_W = 160 * BOSS_CINEMATIC_SCALE;
+export const BOSS_CINEMATIC_H = 90 * BOSS_CINEMATIC_SCALE;
 export const CINEMATIC_IMPACT_TIMES = [0.55, 1.15, 1.75, 2.35] as const;
 
 export interface BossCinematicInfo {
@@ -11,8 +12,9 @@ export interface BossCinematicInfo {
 }
 
 function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: string): void {
+  const k = BOSS_CINEMATIC_SCALE;
   ctx.fillStyle = color;
-  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+  ctx.fillRect(Math.round(x * k), Math.round(y * k), Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
 }
 
 function drawBurst(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, c1: string, c2: string, f: number): void {
@@ -25,17 +27,17 @@ function drawBurst(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: num
 }
 
 function drawBackdrop(ctx: CanvasRenderingContext2D, p: number, f: number, accent: string): void {
-  px(ctx, 0, 0, BOSS_CINEMATIC_W, BOSS_CINEMATIC_H, '#05070f');
-  px(ctx, 0, 68, BOSS_CINEMATIC_W, 22, '#090f1e');
-  for (let y = 70; y < 90; y += 5) { px(ctx, 0, y, BOSS_CINEMATIC_W, 1, '#142544'); }
+  px(ctx, 0, 0, 160, 90, '#05070f');
+  px(ctx, 0, 68, 160, 22, '#090f1e');
+  for (let y = 70; y < 90; y += 5) { px(ctx, 0, y, 160, 1, '#142544'); }
   for (let x = -40; x <= 200; x += 20) {
     for (let s = 0; s < 22; s += 2) {
       px(ctx, 80 + ((x - 80) * (10 + s)) / 10, 68 + s, 1, 2, '#162d52');
     }
   }
-  px(ctx, 0, 68, BOSS_CINEMATIC_W, 1, accent);
+  px(ctx, 0, 68, 160, 1, accent);
   const flashHit = CINEMATIC_IMPACT_TIMES.some((t) => Math.abs(p * 3.2 - t) < 0.06);
-  if (flashHit) { px(ctx, 0, 0, BOSS_CINEMATIC_W, 68, f % 2 === 0 ? '#182238' : '#1f1024'); }
+  if (flashHit) { px(ctx, 0, 0, 160, 68, f % 2 === 0 ? '#182238' : '#1f1024'); }
 }
 
 function drawDdosOverlord(ctx: CanvasRenderingContext2D, p: number, f: number): void {
@@ -194,15 +196,58 @@ function drawQuantumDecryptor(ctx: CanvasRenderingContext2D, p: number, f: numbe
   }
 }
 
+function drawWormBossDefeat(ctx: CanvasRenderingContext2D, p: number, f: number): void {
+  const segs = [[-26, 12], [-15, 14], [-4, 8], [7, -1], [18, -7]];
+  if (p < 0.76) {
+    segs.forEach(([ox, oy], idx) => {
+      const deadAt = 0.16 + idx * 0.12;
+      const blown = p >= deadAt;
+      const drift = blown ? Math.floor((p - deadAt) * 70) : 0;
+      const cx = 80 + ox + (idx % 2 === 0 ? -drift : drift);
+      const cy = 42 + oy - Math.floor(drift * 0.4);
+      px(ctx, cx - 7, cy - 7, 14, 14, '#091405');
+      px(ctx, cx - 5, cy - 5, 10, 10, blown ? '#2d4a14' : '#a3ff00');
+      if (idx === 4 && !blown) {
+        px(ctx, cx + 6, cy - 8, 12, 2, '#a3ff00'); px(ctx, cx + 6, cy + 6, 12, 2, '#a3ff00');
+        px(ctx, cx + 2, cy - 3, 2, 2, '#ffffff'); px(ctx, cx + 2, cy + 2, 2, 2, '#ffffff');
+      }
+      if (blown && p - deadAt < 0.15) { drawBurst(ctx, cx, cy, 13, '#a3ff00', '#ffffff', f); }
+    });
+  } else {
+    drawBurst(ctx, 80, 44, 24 + (f % 3) * 4, '#a3ff00', '#00ff88', f);
+  }
+}
+
+function drawTrojanBossDefeat(ctx: CanvasRenderingContext2D, p: number, f: number): void {
+  const split = p > 0.2 ? Math.min(26, Math.floor((p - 0.2) * 54)) : 0;
+  if (p < 0.76) {
+    // Platform & 2 wheels fracturing outward
+    px(ctx, 56 - split, 58, 48 + split, 5, '#24103d');
+    px(ctx, 62 - split, 62, 10, 10, '#b026ff'); px(ctx, 90 + split, 62, 10, 10, '#b026ff');
+    // Horse torso + arched neck + head
+    px(ctx, 66, 38 - Math.floor(split * 0.3), 26, 18, '#170a29');
+    px(ctx, 68, 40 - Math.floor(split * 0.3), 22, 14, '#b026ff');
+    px(ctx, 84 + Math.floor(split * 0.5), 20 - Math.floor(split * 0.5), 10, 20, '#b026ff');
+    px(ctx, 88 + Math.floor(split * 0.6), 18 - Math.floor(split * 0.5), 14, 8, f % 2 === 0 ? '#ff00ff' : '#ffffff');
+    if (p > 0.45) { drawBurst(ctx, 80, 42, 16, '#b026ff', '#ff00ff', f); }
+  } else {
+    drawBurst(ctx, 80, 44, 25 + (f % 3) * 4, '#b026ff', '#ff2a85', f);
+  }
+}
+
 export function renderBossPixelFrame(ctx: CanvasRenderingContext2D, bossType: BossType, progress: number, frameIdx: number): void {
-  const accent = bossType === 'ddos_overlord' ? '#ff7b00' : bossType === 'emp_juggernaut' ? '#00f0ff' : bossType === 'zero_day_phantom' ? '#ff00ff' : bossType === 'botnet_hivemind' ? '#ffd700' : bossType === 'quantum_decryptor' ? '#00ffd5' : '#00ff88';
+  const accent = bossType === 'worm_boss' ? '#a3ff00' : bossType === 'trojan_boss' ? '#b026ff' : bossType === 'ddos_overlord' ? '#ff7b00' : bossType === 'emp_juggernaut' ? '#00f0ff' : bossType === 'zero_day_phantom' ? '#ff00ff' : bossType === 'botnet_hivemind' ? '#ffd700' : bossType === 'quantum_decryptor' ? '#00ffd5' : '#00ff88';
   drawBackdrop(ctx, progress, frameIdx, accent);
-  if (bossType === 'ddos_overlord') { drawDdosOverlord(ctx, progress, frameIdx); }
+  if (bossType === 'worm_boss') { drawWormBossDefeat(ctx, progress, frameIdx); }
+  else if (bossType === 'trojan_boss') { drawTrojanBossDefeat(ctx, progress, frameIdx); }
+  else if (bossType === 'ddos_overlord') { drawDdosOverlord(ctx, progress, frameIdx); }
   else if (bossType === 'emp_juggernaut') { drawEmpJuggernaut(ctx, progress, frameIdx); }
   else if (bossType === 'zero_day_phantom') { drawZeroDayPhantom(ctx, progress, frameIdx); }
   else if (bossType === 'botnet_hivemind') { drawBotnetHivemind(ctx, progress, frameIdx); }
   else if (bossType === 'quantum_decryptor') { drawQuantumDecryptor(ctx, progress, frameIdx); }
   else { drawRootkitHydra(ctx, progress, frameIdx); }
-  ctx.fillStyle = 'rgba(0,0,0,0.22)';
-  for (let y = 0; y < BOSS_CINEMATIC_H; y += 2) { ctx.fillRect(0, y, BOSS_CINEMATIC_W, 1); }
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  for (let y = 0; y < BOSS_CINEMATIC_H; y += BOSS_CINEMATIC_SCALE * 2) {
+    ctx.fillRect(0, y, BOSS_CINEMATIC_W, Math.max(1, Math.floor(BOSS_CINEMATIC_SCALE * 0.6)));
+  }
 }

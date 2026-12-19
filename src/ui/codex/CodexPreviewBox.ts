@@ -40,14 +40,16 @@ export class CodexPreviewBox {
 
     if (entry.spriteKind === 'TOWER' && entry.towerSprite) {
       const { baseKey, turretKey } = SpriteFactory.resolveTowerTextures(this.scene, entry.towerSprite, entry.color);
-      this.baseImg = this.scene.add.image(0, 0, baseKey).setScale(entry.previewScale);
-      this.turretImg = this.scene.add.image(0, 0, turretKey).setScale(entry.previewScale);
+      this.baseImg = SpriteFactory.applyHiResSize(this.scene.add.image(0, 0, baseKey), baseKey, entry.previewScale);
+      this.turretImg = SpriteFactory.applyHiResSize(this.scene.add.image(0, 0, turretKey), turretKey, entry.previewScale);
       this.spriteRoot.add([this.baseImg, this.turretImg]);
     } else if (entry.spriteKind === 'ENEMY' && entry.enemySprite) {
-      this.baseImg = this.scene.add.image(0, 0, SPRITE_KEYS.enemy(entry.enemySprite)).setScale(entry.previewScale);
+      const ek = SPRITE_KEYS.enemy(entry.enemySprite);
+      this.baseImg = SpriteFactory.applyHiResSize(this.scene.add.image(0, 0, ek), ek, entry.previewScale);
       this.spriteRoot.add(this.baseImg);
     } else if (entry.spriteKind === 'BOSS' && entry.bossSprite) {
-      this.baseImg = this.scene.add.image(0, 0, SPRITE_KEYS.boss(entry.bossSprite)).setScale(entry.previewScale);
+      const bk = SPRITE_KEYS.boss(entry.bossSprite);
+      this.baseImg = SpriteFactory.applyHiResSize(this.scene.add.image(0, 0, bk), bk, entry.previewScale);
       this.spriteRoot.add(this.baseImg);
     }
     this.step(16);

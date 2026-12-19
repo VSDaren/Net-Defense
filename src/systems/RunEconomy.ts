@@ -1,7 +1,7 @@
 import type { TowerType } from '../config/gameConfig.ts';
 
 export const BASE_REROLL_COST = 300;
-export const MAX_DIVERSITY_TYPES = 8;
+export const MAX_DIVERSITY_TYPES = 9;
 
 export interface DiversityState {
   readonly uniqueTypes: number;

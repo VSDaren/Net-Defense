@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
-import { BOSS_ROTATION, NEON_PALETTE, type BossType, type EnemyType } from '../config/gameConfig.ts';
-import { SPRITE_KEYS, type BossSpriteKey } from '../utils/SpriteFactory.ts';
+import { BOSS_ROTATION, NEON_PALETTE, isThresholdBossType, type BossType, type EnemyType, type SkillId } from '../config/gameConfig.ts';
+import { SPRITE_KEYS, SpriteFactory, type BossSpriteKey } from '../utils/SpriteFactory.ts';
 import { spawnFloatingText } from '../utils/VfxHelper.ts';
+import { BossThresholdFSM } from './BossThresholdFSM.ts';
+import type { Tower } from './Tower.ts';
 
 export const DDOS_AURA_RADIUS = 220;
 export const EMP_SHOCKWAVE_RADIUS = 260;
@@ -12,6 +14,8 @@ export interface BossMetaEntry {
 }
 
 export const BOSS_META: Readonly<Record<BossType, BossMetaEntry>> = {
+  worm_boss: { name: 'WORM', short: 'WORM', archetype: 'INFESTACIÓN POR UMBRAL', scale: 1.4, sprite: 'WORM_BOSS', color: NEON_PALETTE.lime, colorHex: '#a3ff00' },
+  trojan_boss: { name: 'TROJAN', short: 'TROJAN', archetype: 'CORRUPCIÓN DE ACTIVAS', scale: 1.45, sprite: 'TROJAN_BOSS', color: NEON_PALETTE.purple, colorHex: '#b026ff' },
   ddos_overlord: { name: 'DDOS OVERLORD', short: 'DDOS', archetype: 'PORTAL / INTERFERENCIA', scale: 1.6, sprite: 'DDOS_OVERLORD', color: NEON_PALETTE.orange, colorHex: '#ff7b00' },
   emp_juggernaut: { name: 'EMP JUGGERNAUT', short: 'EMP', archetype: 'ESCUDO HEX / EMP', scale: 1.75, sprite: 'EMP_JUGGERNAUT', color: NEON_PALETTE.cyan, colorHex: '#00f0ff' },
   zero_day_phantom: { name: 'ZERO-DAY PHANTOM', short: 'PHANTOM', archetype: 'STEALTH / GLITCH', scale: 1.45, sprite: 'ZERO_DAY_PHANTOM', color: NEON_PALETTE.magenta, colorHex: '#ff00ff' },
@@ -27,6 +31,11 @@ export interface BossRuntimeCallbacks {
   readonly onAlert: (text: string, colorHex: string) => void;
   readonly onHiveShield?: () => void;
   readonly onQuantumBlink?: (distance: number, radius: number) => void;
+  readonly getBossPos?: () => { readonly x: number; readonly y: number };
+  readonly getTowers?: () => readonly Tower[];
+  readonly getEquippedSkills?: () => readonly SkillId[];
+  readonly setInvulnerableDuringCast?: (active: boolean) => void;
+  readonly onTrojanCorrupt?: (skillId: SkillId | null) => void;
 }
 
 export class BossRuntimeController {
@@ -42,6 +51,8 @@ export class BossRuntimeController {
   private ddosTimerMs = 0; private empTimerMs = 0; private phantomTimerMs = 0; private hiveTimerMs = 0; private quantumTimerMs = 0;
   private pauseMoveTimer = 0; private phantomStealthTimer = 0; private afterimageTimerMs = 0;
   private hydraStage = 0; private hydraParticleMs = 0; private regenHudMs = 0;
+  public readonly thresholdFsm: BossThresholdFSM | null = null;
+  private virtualClockMs = 0;
 
   constructor(
     scene: Phaser.Scene, primaryType: BossType, maxHp: number, radius: number,
@@ -50,7 +61,8 @@ export class BossRuntimeController {
     this.scene = scene; this.primaryType = primaryType; this.radius = radius;
     this.bodySprite = bodySprite; this.callbacks = callbacks;
     const meta = BOSS_META[primaryType];
-    this.color = meta.color; this.bodySprite.setScale(meta.scale);
+    this.color = meta.color;
+    SpriteFactory.applyHiResSize(this.bodySprite, SPRITE_KEYS.boss(meta.sprite), meta.scale);
     if (waveNumber >= 50) {
       this.overclockTier = 1 + Math.floor((waveNumber - 50) / 10);
       const pool = BOSS_ROTATION.filter((t) => t !== primaryType);
@@ -75,6 +87,21 @@ export class BossRuntimeController {
     this.ringInner = scene.add.graphics(); this.shieldGfx = scene.add.graphics();
     this.drawRings();
     if (this.hasTrait('emp_juggernaut')) { this.maxShieldHp = Math.round(maxHp * 0.3); this.shieldHp = this.maxShieldHp; this.drawHexShield(); }
+    if (isThresholdBossType(primaryType)) {
+      this.thresholdFsm = new BossThresholdFSM(scene, primaryType, {
+        getClockMs: () => this.virtualClockMs,
+        getBossPos: () => this.callbacks.getBossPos?.() ?? { x: 0, y: 0 },
+        getTowers: () => this.callbacks.getTowers?.() ?? [],
+        getEquippedSkills: () => this.callbacks.getEquippedSkills?.() ?? ['PURGE'],
+        setInvulnerableDuringCast: (a) => this.callbacks.setInvulnerableDuringCast?.(a),
+        onBannerAlert: (text, colorHex) => this.callbacks.onAlert(text, colorHex),
+        onTrojanCorrupt: (id) => this.callbacks.onTrojanCorrupt?.(id),
+      });
+    }
+  }
+
+  public destroy(): void {
+    this.thresholdFsm?.destroy();
   }
 
   public getUnderlayGraphics(): Phaser.GameObjects.Graphics[] { return [this.auraGfx, this.ringOuter, this.ringInner]; }
@@ -85,7 +112,7 @@ export class BossRuntimeController {
   public onCritHit(): void { this.timeSinceCritMs = 0; }
   public getDirectEvadeChance(): number { return this.phantomStealthTimer > 0 ? 0.6 : 0; }
   public getSpeedMultiplier(): number {
-    if (this.pauseMoveTimer > 0) { return 0; }
+    if (this.pauseMoveTimer > 0 || this.thresholdFsm?.isMovementLocked) { return 0; }
     let mult = this.phantomStealthTimer > 0 ? 1.35 : 1;
     if (this.hydraStage === 1) { mult *= 1.12; } else if (this.hydraStage >= 2) { mult *= 1.25; }
     return mult;
@@ -100,6 +127,9 @@ export class BossRuntimeController {
   }
 
   public onHpChanged(hp: number, maxHp: number, x: number, y: number, waypointIndex: number): void {
+    if (this.thresholdFsm && maxHp > 0) {
+      this.thresholdFsm.onHpRatio(hp / maxHp);
+    }
     if (!this.hasTrait('rootkit_hydra') || maxHp <= 0) { return; }
     const ratio = hp / maxHp; const nextStage = ratio <= 0.33 ? 2 : ratio <= 0.66 ? 1 : 0;
     if (nextStage <= this.hydraStage) { return; }
@@ -116,6 +146,12 @@ export class BossRuntimeController {
     isFrozen: boolean, hp: number, maxHp: number, onRegenHp: (heal: number) => void, regenMult = 1,
   ): boolean {
     let hudDirty = false;
+    this.virtualClockMs += delta;
+    this.thresholdFsm?.update(delta, this.bodySprite);
+    if (this.thresholdFsm?.isMovementLocked) {
+      this.drawPulseAura(time);
+      return hudDirty;
+    }
     this.drawPulseAura(time);
     if (!isFrozen) { this.ringOuter.rotation += delta * 0.0022; this.ringInner.rotation -= delta * 0.0028; }
     if (this.hasTrait('emp_juggernaut') && this.shieldHp < this.maxShieldHp) {
@@ -226,18 +262,14 @@ export class BossRuntimeController {
     this.auraGfx.clear().fillStyle(this.color, 0.09 + 0.07 * pulse).fillCircle(0, 0, baseR).lineStyle(3, this.color, 0.35 + 0.35 * pulse).strokeCircle(0, 0, baseR + pulse * 10);
     if (this.secondaryTrait) { this.auraGfx.lineStyle(2.5, BOSS_META[this.secondaryTrait].color, 0.65).strokeCircle(0, 0, baseR + 14); }
   }
-
   private drawRings(): void {
-    const r = this.radius + 16;
-    this.ringOuter.clear().lineStyle(2.5, this.color, 0.72);
+    const r = this.radius + 16; this.ringOuter.clear().lineStyle(2.5, this.color, 0.72);
     for (let i = 0; i < 4; i += 1) { const a = (Math.PI / 2) * i; this.ringOuter.beginPath().arc(0, 0, r + 6, a, a + Math.PI / 3.5, false).strokePath(); }
     this.ringInner.clear().lineStyle(2, NEON_PALETTE.white, 0.65);
     for (let i = 0; i < 3; i += 1) { const a = ((Math.PI * 2) / 3) * i; this.ringInner.beginPath().arc(0, 0, r - 2, a, a + Math.PI / 2.6, false).strokePath(); }
   }
-
   private drawHexShield(): void {
-    this.shieldGfx.clear();
-    if (this.shieldHp <= 0 || this.maxShieldHp <= 0) { return; }
+    this.shieldGfx.clear(); if (this.shieldHp <= 0 || this.maxShieldHp <= 0) { return; }
     const ratio = Phaser.Math.Clamp(this.shieldHp / this.maxShieldHp, 0.25, 1); const r = this.radius + 20;
     const pts = Array.from({ length: 6 }, (_, i) => { const a = (Math.PI / 3) * i - Math.PI / 6; return new Phaser.Math.Vector2(Math.cos(a) * r, Math.sin(a) * r); });
     this.shieldGfx.fillStyle(0x2890ff, 0.14 * ratio).fillPoints(pts, true).lineStyle(5, 0x2890ff, 0.45 * ratio).strokePoints(pts, true, true).lineStyle(2.2, NEON_PALETTE.cyan, 0.95).strokePoints(pts, true, true);

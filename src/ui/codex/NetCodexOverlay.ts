@@ -174,11 +174,16 @@ export class NetCodexOverlay {
 
       if (entry.spriteKind === 'TOWER' && entry.towerSprite) {
         const { baseKey, turretKey } = SpriteFactory.resolveTowerTextures(this.scene, entry.towerSprite, entry.color);
-        card.add([this.scene.add.image(0, -14, baseKey).setScale(0.76), this.scene.add.image(0, -14, turretKey).setScale(0.76)]);
+        card.add([
+          SpriteFactory.applyHiResSize(this.scene.add.image(0, -14, baseKey), baseKey, 0.72),
+          SpriteFactory.applyHiResSize(this.scene.add.image(0, -14, turretKey), turretKey, 0.72),
+        ]);
       } else if (entry.spriteKind === 'ENEMY' && entry.enemySprite) {
-        card.add(this.scene.add.image(0, -14, SPRITE_KEYS.enemy(entry.enemySprite)).setScale(0.9));
+        const ek = SPRITE_KEYS.enemy(entry.enemySprite);
+        card.add(SpriteFactory.applyHiResSize(this.scene.add.image(0, -14, ek), ek, 0.85));
       } else if (entry.spriteKind === 'BOSS' && entry.bossSprite) {
-        card.add(this.scene.add.image(0, -14, SPRITE_KEYS.boss(entry.bossSprite)).setScale(0.56));
+        const bk = SPRITE_KEYS.boss(entry.bossSprite);
+        card.add(SpriteFactory.applyHiResSize(this.scene.add.image(0, -14, bk), bk, 0.52));
       }
 
       card.add([

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { NEON_PALETTE } from './config/gameConfig.ts';
+import { ContactSheetScene } from './scenes/ContactSheetScene.ts';
 import { GameScene } from './scenes/GameScene.ts';
 import { MenuScene } from './scenes/MenuScene.ts';
 import { UIScene } from './scenes/UIScene.ts';
@@ -27,7 +28,7 @@ const config: Phaser.Types.Core.GameConfig & { resolution?: number } = {
   input: {
     activePointers: 3,
   },
-  scene: [MenuScene, GameScene, UIScene],
+  scene: [MenuScene, GameScene, UIScene, ContactSheetScene],
 };
 
 new Phaser.Game(config);

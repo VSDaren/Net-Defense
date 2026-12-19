@@ -2,6 +2,52 @@ import Phaser from 'phaser';
 import { NEON_PALETTE, TOWER_CONFIGS, type EnemyType, type TowerType } from '../config/gameConfig.ts';
 import { spawnFloatingText } from '../utils/VfxHelper.ts';
 
+export function drawEnemyStatusRings(
+  g: Phaser.GameObjects.Graphics,
+  r: number,
+  state: {
+    readonly frozenTimer: number;
+    readonly slowRemainingMs: number;
+    readonly exploitMarkMs: number;
+    readonly shieldHits: number;
+    readonly fractureTelegraphMs: number;
+    readonly effects: EnemyEffects;
+    readonly status: {
+      readonly mythicFragilityMs: number;
+      readonly corruptPackagingMs: number;
+      readonly transitShieldMs: number;
+      readonly corruptBlessingMs: number;
+      readonly corruptDawnStacks: number;
+    };
+  },
+): void {
+  g.clear();
+  if (state.frozenTimer > 0) { g.lineStyle(3, NEON_PALETTE.magenta, 0.9).strokeCircle(0, 0, r + 9); }
+  if (state.slowRemainingMs > 0) { g.lineStyle(2, NEON_PALETTE.green, 0.75).strokeCircle(0, 0, r + 6); }
+  if (state.exploitMarkMs > 0) {
+    const mr = r + 11;
+    g.lineStyle(2, NEON_PALETTE.pink, 0.95).strokeCircle(0, 0, mr).lineBetween(-mr - 4, 0, -mr + 3, 0).lineBetween(mr - 3, 0, mr + 4, 0);
+  }
+  state.effects.drawOverlay(g, r);
+  if (state.status.mythicFragilityMs > 0) { g.lineStyle(2.5, NEON_PALETTE.purple, 0.95).strokeCircle(0, 0, r + 10); }
+  if (state.status.corruptPackagingMs > 0) { g.lineStyle(3.5, NEON_PALETTE.green, 0.92).strokeCircle(0, 0, r + 12); }
+  if (state.status.transitShieldMs > 0) { g.lineStyle(2.5, NEON_PALETTE.purple, 0.85).strokeCircle(0, 0, r + 7); }
+  if (state.status.corruptBlessingMs > 0 || state.status.corruptDawnStacks > 0) { g.lineStyle(2, NEON_PALETTE.crimson, 0.9).strokeCircle(0, 0, r + 5); }
+  if (state.fractureTelegraphMs > 0) { g.lineStyle(3, NEON_PALETTE.orange, 0.95).strokeCircle(0, 0, r + 9); }
+  if (state.shieldHits > 0) {
+    g.lineStyle(5, NEON_PALETTE.cyan, 0.25).strokeCircle(0, 0, r + 8);
+    g.lineStyle(1.5 + state.shieldHits * 0.6, NEON_PALETTE.white, 0.95).strokeCircle(0, 0, r + 8);
+  }
+}
+
+export function drawEnemyHpBar(g: Phaser.GameObjects.Graphics, radius: number, hp: number, maxHp: number, color: number): void {
+  const barWidth = Math.max(24, radius * 2.1);
+  const yOffset = -radius - 14;
+  const ratio = Phaser.Math.Clamp(hp / maxHp, 0, 1);
+  g.clear().fillStyle(0x05070d, 0.9).fillRect(-barWidth / 2 - 1, yOffset - 1, barWidth + 2, 6);
+  g.fillStyle(color, 1).fillRect(-barWidth / 2, yOffset, barWidth * ratio, 4);
+}
+
 export function updateSwarmerPacks(enemies: readonly { enemyType: EnemyType; isActiveTarget: boolean; x: number; y: number; setPackSpeedMult(m: number): void }[]): void {
   const swarmers = enemies.filter((e) => e.isActiveTarget && e.enemyType === 'botnet_swarmer');
   for (const s of swarmers) {

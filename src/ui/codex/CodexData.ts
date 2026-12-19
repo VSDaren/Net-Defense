@@ -89,9 +89,15 @@ export const CODEX_TOWERS: readonly CodexEntry[] = [
     'Alcance masivo y cadencia lenta. Dispara un haz lineal que atraviesa en fila a todos los enemigos alineados e ignora el 70% del blindaje.', 1.0, 0.18, 1.0, 1.0),
   towerEntry('nanite', 'NANITE', 'NANITE', 'NUBE CORROSIVA / ANTI-REGEN',
     'Libera nubes persistentes de nanobots sobre la pista que infligen daño corrosivo acumulable por segundo y reducen 65% la regeneración de jefes.', 0.42, 0.44, 0.54, 0.82),
+  towerEntry('scanner', 'SCANNER', 'SCANNER', 'ESCANEO AUTOMÁTICO ANTI-SPYWARE',
+    'Torre pasiva de nivel único. Escanea automáticamente su radio cada 4s gastando CPU persistente (50 -> 150 -> 275 -> 450... máx 2500) para exponer a Spyware.', 0.05, 0.4, 0.48, 0.51),
 ];
 
 export const CODEX_THREATS: readonly CodexEntry[] = [
+  threatEntry('common_virus', 'COMMON_VIRUS', 'VIRUS', 'NIVEL I', 'INSECTO VELOZ', 'Despliegue rápido y baja HP. Sigue la ruta estándar en oleadas continuas.', 'NULO', 0.08, 0.2),
+  threatEntry('dos_pkg', 'DOS_PKG', 'DoS PKG', 'NIVEL II', 'PAQUETE FRACTURABLE', 'Aparece en grupo por todos los carriles; al entrar al último tramo muestra telegraph de 0.6s y se divide en unidades DoS.', 'ESTÁNDAR', 0.25, 0.45),
+  threatEntry('dos', 'DOS', 'DoS', 'NIVEL I', 'UNIDAD DIVIDIDA', 'Rápida y compacta. Inflige 5% de daño de integridad al servidor y no puede volver a dividirse.', 'NULO', 0.08, 0.28),
+  threatEntry('spyware', 'SPYWARE', 'SPYWARE', 'SIGILO', 'INFILTRADOR DE FONDO', 'Opera indetectable en segundo plano borrando 1 torre al azar cada 25s (1.5s telegraph). Solo Scanner Reveal lo expone.', 'CAPA FONDO', 0.85, 0.9),
   threatEntry('ddos', 'DDOS', 'DDOS', 'NIVEL I', 'ENJAMBRE VELOZ', 'Paquetes ligeros de alta velocidad enviados en masa para saturar defensas lentas.', 'NULO', 0.08, 0.25),
   threatEntry('trojan', 'TROJAN', 'TROYANO', 'NIVEL II', 'CONTENEDOR BIFURCADO', 'Al destruirse se divide en 2 Mini-Paquetes rápidos que siguen avanzando.', 'ESTÁNDAR', 0.25, 0.4),
   threatEntry('trojan_mini', 'TROJAN_MINI', 'MINI-PKT', 'NIVEL I', 'FRAGMENTO RESIDUAL', 'Sub-paquete ágil liberado tras destruir un Troyano.', 'NULO', 0.08, 0.2),
@@ -106,6 +112,8 @@ export const CODEX_THREATS: readonly CodexEntry[] = [
 ];
 
 export const CODEX_BOSSES: readonly CodexEntry[] = [
+  bossEntry('worm_boss', 'INFESTACIÓN POR UMBRAL (75/50/25%)', 'Se detiene e invulnerabiliza al cruzar 75%, 50% y 25% HP (telegraph 1.2s) e infesta 4 torres (-10% daño y -5% cadencia por stack, hasta 5 stacks de 4s).', 'CAST LOCK', 0.88),
+  bossEntry('trojan_boss', 'CORRUPCIÓN GLOBAL DE ACTIVAS (70/40%)', 'Al cruzar 70% y 40% HP (telegraph 1.5s) corrompe 1 habilidad activa equipada al azar y la dispara de inmediato contra toda tu red.', 'CORRUPCIÓN', 0.92),
   bossEntry('ddos_overlord', 'PORTAL DE ENJAMBRE E INTERFERENCIA', 'Cada 6s abre un portal ígneo e invoca 4–6 paquetes rápidos. Emite un aura roja que reduce 25% la cadencia de torres cercanas.', 'AURA -25% CAD', 0.68),
   bossEntry('emp_juggernaut', 'COLOSO BLINDADO ELECTROMAGNÉTICO', 'Escudo hexagonal cian (+30% HP) regenerable tras 7s sin críticos. Cada 7s detona una onda EMP que aturde torres cercanas por 2.2s.', 'ESCUDO HEX 30%', 0.98),
   bossEntry('zero_day_phantom', 'ESPECTRO DE FASE Y GLITCH', 'Velocidad extrema con estela fantasma. Cada 5s activa Fase Stealth por 2s (+35% velocidad y 60% evasión a proyectiles directos).', '60% STEALTH', 0.76),

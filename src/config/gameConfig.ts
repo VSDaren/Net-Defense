@@ -68,6 +68,7 @@ export const NEON_PALETTE = {
 } as const;
 
 export type SkillId =
+  | 'HYDRA_ATTACK'
   | 'PURGE'
   | 'PACKET_FILTER'
   | 'EMP_BLACKOUT'
@@ -83,9 +84,20 @@ export interface SkillDefinition {
   readonly cooldownMs: number;
   readonly desc: string;
   readonly color: number;
+  readonly targetedRadius?: number;
 }
 
 export const ALL_RANGE_SKILLS: Readonly<Record<SkillId, SkillDefinition>> = {
+  HYDRA_ATTACK: {
+    id: 'HYDRA_ATTACK',
+    name: 'HYDRA ATTACK',
+    costCryptos: 250,
+    cooldownSec: 120,
+    cooldownMs: 120000,
+    desc: 'Despliega un campo a elección por 6s que aplica Fragilidad Mítica (+45% daño recibido).',
+    color: NEON_PALETTE.cyan,
+    targetedRadius: 195,
+  },
   PURGE: {
     id: 'PURGE',
     name: 'PURGE PULSE',
@@ -143,11 +155,11 @@ export const ALL_RANGE_SKILLS: Readonly<Record<SkillId, SkillDefinition>> = {
 };
 
 export const SKILL_ORDER: readonly SkillId[] = [
-  'PURGE', 'PACKET_FILTER', 'EMP_BLACKOUT',
+  'HYDRA_ATTACK', 'PURGE', 'PACKET_FILTER', 'EMP_BLACKOUT',
   'ZERO_DAY_EXPLOIT', 'BANDWIDTH_OVERCLOCK', 'BLACKHOLE_ROUTING',
 ];
 
 export {
-  BOSS_ROTATION, ENEMY_CONFIGS, TOWER_CONFIGS, isBossType,
+  BOSS_ROTATION, ENEMY_CONFIGS, TOWER_CONFIGS, isBossType, isThresholdBossType,
   type BossType, type EnemyDefinition, type EnemyType, type TowerDefinition, type TowerType,
 } from './rosterConfig.ts';

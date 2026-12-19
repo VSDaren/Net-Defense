@@ -1,13 +1,15 @@
 import Phaser from 'phaser';
-import { NEON_PALETTE, isBossType, type EnemyType } from '../config/gameConfig.ts';
+import { NEON_PALETTE, isBossType, type EnemyType, type SkillId } from '../config/gameConfig.ts';
 import type { MapBounds, Point2D } from '../config/mapPhases.ts';
 import type { Enemy } from '../entities/Enemy.ts';
 import type { Tower } from '../entities/Tower.ts';
 import type { MapRenderer } from '../map/MapRenderer.ts';
 import { soundFX } from '../utils/SoundFX.ts';
 import { spawnFloatingText, spawnGlobalPurgeWave } from '../utils/VfxHelper.ts';
+import { CorruptedSkillRunner, type CorruptedCastResult } from './CorruptedSkillRunner.ts';
+import { HydraFieldController } from './HydraFieldController.ts';
 
-const LIGHT_ENEMIES = new Set<EnemyType>(['ddos', 'trojan_mini', 'worm', 'zero_day', 'botnet_swarmer']);
+const LIGHT_ENEMIES = new Set<EnemyType>(['common_virus', 'dos', 'ddos', 'trojan_mini', 'worm', 'zero_day', 'botnet_swarmer']);
 const SHIELD_RADIUS = 88;
 const BLACKHOLE_TICK_MS = 250;
 
@@ -22,20 +24,67 @@ export class SkillController {
   private blackholeMs = 0;
   private blackholeTickMs = 0;
   private blackholePos: Point2D = { x: 640, y: 400 };
+  public readonly corrupted: CorruptedSkillRunner;
+  public readonly hydra: HydraFieldController;
 
-  constructor(scene: Phaser.Scene, mapRenderer: MapRenderer) {
+  constructor(
+    scene: Phaser.Scene,
+    mapRenderer: MapRenderer,
+    hydraHost?: {
+      readonly isBlocked: () => boolean;
+      readonly isGestureActive: () => boolean;
+      readonly getEnemies: () => readonly Enemy[];
+      readonly onHydraDeployed: () => void;
+      readonly onHydraTargeting: (active: boolean) => void;
+    },
+  ) {
     this.scene = scene;
     this.mapRenderer = mapRenderer;
     this.shieldGfx = scene.add.graphics().setDepth(8);
     this.vortexGfx = scene.add.graphics().setDepth(8);
+    this.corrupted = new CorruptedSkillRunner(scene);
+    this.hydra = new HydraFieldController(scene, {
+      isBlocked: () => hydraHost?.isBlocked() ?? false,
+      isGestureActive: () => hydraHost?.isGestureActive() ?? false,
+      getEnemies: () => hydraHost?.getEnemies() ?? [],
+      onDeployed: () => hydraHost?.onHydraDeployed(),
+      onTargetingChanged: (a) => hydraHost?.onHydraTargeting(a),
+    });
   }
 
   public get isPacketFilterActive(): boolean { return this.packetFilterMs > 0; }
+  public get isHydraTargeting(): boolean { return this.hydra.isTargeting; }
 
   public reset(): void {
     this.packetFilterMs = 0; this.bandwidthMs = 0; this.blackholeMs = 0; this.blackholeTickMs = 0;
     this.shieldProcessed.clear();
     this.shieldGfx.clear(); this.vortexGfx.clear();
+    this.corrupted.clearAll();
+    this.hydra.clearAll();
+  }
+
+  public destroy(): void {
+    this.reset();
+    this.corrupted.destroy();
+    this.hydra.destroy();
+    this.shieldGfx.destroy();
+    this.vortexGfx.destroy();
+  }
+
+  public triggerCorrupted(
+    skillId: SkillId | null,
+    enemies: readonly Enemy[],
+    towers: readonly Tower[],
+    coreServer: Point2D,
+    bounds?: MapBounds,
+  ): CorruptedCastResult {
+    const center: Point2D = bounds
+      ? { x: Math.round((bounds.minX + bounds.maxX) * 0.5), y: Math.round((bounds.minY + bounds.maxY) * 0.5) }
+      : { x: coreServer.x - 520, y: coreServer.y - 160 };
+    if (!skillId) {
+      return this.corrupted.executeFallbackPulse(enemies, center);
+    }
+    return this.corrupted.executeCorrupted(skillId, enemies, towers, coreServer, bounds);
   }
 
   public trigger(
@@ -45,6 +94,11 @@ export class SkillController {
     const center: Point2D = bounds
       ? { x: Math.round((bounds.minX + bounds.maxX) * 0.5), y: Math.round((bounds.minY + bounds.maxY) * 0.5) }
       : { x: coreServer.x - 520, y: coreServer.y - 160 };
+
+    if (skillId === 'HYDRA_ATTACK') {
+      this.hydra.toggleTargeting();
+      return;
+    }
 
     if (skillId === 'PURGE') {
       soundFX.playPurge();
@@ -118,6 +172,8 @@ export class SkillController {
     }
     this.updateBlackhole(delta, enemies);
     this.updatePacketFilter(delta, enemies, coreServer);
+    this.hydra.update(delta);
+    this.corrupted.update(delta, enemies);
   }
 
   private updatePacketFilter(delta: number, enemies: readonly Enemy[], coreServer: Point2D): void {

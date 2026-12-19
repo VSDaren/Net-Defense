@@ -61,9 +61,8 @@ export function fireRailgunBeam(
 }
 
 export function spawnNaniteCloud(
-  scene: Phaser.Scene, x: number, y: number, enemies: readonly Enemy[], tickDamage: number,
+  scene: Phaser.Scene, x: number, y: number, enemies: readonly Enemy[], tickDamage: number, radius = 58,
 ): void {
-  const radius = 58;
   const cloud = scene.add.graphics({ x, y }).setDepth(5);
   let ticksLeft = 7;
   const drawCloud = (alpha: number): void => {

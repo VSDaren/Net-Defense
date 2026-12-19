@@ -121,7 +121,12 @@ export function updateBossHealthBar(
   handle: BossBarHandle, hp: number, maxHp: number, bossName = 'BOSS',
   bossArchetype?: string, bossColor: number = NEON_PALETTE.red, shieldRatio = 0,
 ): void {
-  if (maxHp <= 0 || hp <= 0) { handle.container.setVisible(false); handle.lastState = null; return; }
+  if (maxHp <= 0 || hp <= 0) {
+    handle.lastState = null;
+    if (!handle.alertText.visible) { handle.container.setVisible(false); }
+    else { handle.bar.clear(); handle.text.setText(''); handle.hpText.setText(''); handle.archText.setText(''); }
+    return;
+  }
   handle.lastState = { hp, maxHp, bossName, bossArchetype, bossColor, shieldRatio };
   const w = handle.barWidth; const h = 40; const ratio = Phaser.Math.Clamp(hp / maxHp, 0, 1);
   handle.container.setVisible(true);
@@ -146,8 +151,14 @@ export function showBossAbilityAlert(scene: Phaser.Scene, handle: BossBarHandle,
   scene.tweens.killTweensOf(handle.alertText);
   handle.alertTimer?.remove(false);
   handle.alertText.setText(`⚡ ${text}`).setColor(colorHex).setAlpha(1).setVisible(true);
-  handle.alertTimer = scene.time.delayedCall(2100, () => {
-    scene.tweens.add({ targets: handle.alertText, alpha: 0, duration: 280, onComplete: () => { handle.alertText.setVisible(false); } });
+  handle.alertTimer = scene.time.delayedCall(2400, () => {
+    scene.tweens.add({
+      targets: handle.alertText, alpha: 0, duration: 280,
+      onComplete: () => {
+        handle.alertText.setVisible(false);
+        if (!handle.lastState) { handle.container.setVisible(false); }
+      },
+    });
   });
 }
 
