@@ -63,19 +63,25 @@ export interface PointerStamp {
   readonly isDown?: boolean;
 }
 
+interface ConsumedStamp {
+  readonly ts: number;
+  readonly downTime: number;
+}
+
 let lastUiEvent: unknown = null;
 let lastUiDownTime = -1;
 let lastUiInputTs = 0;
 let panelGuardUntilTs = 0;
-const consumedPointerTimes = new Map<number, number>();
+const consumedPointers = new Map<number, ConsumedStamp>();
 
 export function markUiInputConsumed(pointer?: PointerStamp): void {
   const now = performance.now();
+  const downTime = typeof pointer?.downTime === 'number' ? pointer.downTime : -1;
   lastUiEvent = pointer?.event ?? null;
-  lastUiDownTime = typeof pointer?.downTime === 'number' ? pointer.downTime : -1;
+  lastUiDownTime = downTime;
   lastUiInputTs = now;
   if (typeof pointer?.id === 'number') {
-    consumedPointerTimes.set(pointer.id, now);
+    consumedPointers.set(pointer.id, { ts: now, downTime });
   }
 }
 
@@ -93,17 +99,19 @@ export function wasUiInputConsumed(pointer?: PointerStamp): boolean {
   if (pointer?.event !== undefined && pointer.event !== null && pointer.event === lastUiEvent) {
     return true;
   }
-  if (typeof pointer?.downTime === 'number' && lastUiDownTime > 0 && pointer.downTime === lastUiDownTime) {
+  const hasDownTime = typeof pointer?.downTime === 'number' && pointer.downTime > 0;
+  if (hasDownTime && lastUiDownTime > 0 && pointer.downTime === lastUiDownTime) {
     return true;
   }
   if (typeof pointer?.id === 'number') {
-    const stamped = consumedPointerTimes.get(pointer.id);
+    const stamped = consumedPointers.get(pointer.id);
     if (stamped !== undefined) {
-      if (pointer.isDown || now - stamped < 600) {
-        if (!pointer.isDown) { consumedPointerTimes.delete(pointer.id); }
+      const samePress = hasDownTime && stamped.downTime > 0 && pointer.downTime === stamped.downTime;
+      const withinFallbackWindow = pointer.isDown && now - stamped.ts < 250 && (!hasDownTime || stamped.downTime <= 0);
+      if (samePress || withinFallbackWindow) {
         return true;
       }
-      consumedPointerTimes.delete(pointer.id);
+      consumedPointers.delete(pointer.id);
     }
   }
   return now - lastUiInputTs < 85;
