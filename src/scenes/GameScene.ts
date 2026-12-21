@@ -20,7 +20,7 @@ import { WaveManager } from '../systems/WaveManager.ts';
 import { RunEconomy, computeTowerDiversity, getCpuRewardScale, getSignatureDamageMult, type DiversityState } from '../systems/RunEconomy.ts';
 import { CyberBackground } from '../ui/CyberBackground.ts';
 import { musicEngine } from '../utils/MusicEngine.ts';
-import { SaveManager, type SaveData } from '../utils/SaveManager.ts';
+import { SaveManager, type SaveData, type SavedTower } from '../utils/SaveManager.ts';
 import { soundFX } from '../utils/SoundFX.ts';
 import { SpriteFactory } from '../utils/SpriteFactory.ts';
 import { spawnFloatingText } from '../utils/VfxHelper.ts';
@@ -48,7 +48,7 @@ export class GameScene extends Phaser.Scene {
     const saveToLoad = this.pendingSave; this.pendingSave = null; SpriteFactory.ensureTextures(this); this.resetState(saveToLoad?.seed);
     this.cyberBg = new CyberBackground(this, this.activeMap.bounds); this.mapRenderer = new MapRenderer(this, this.activeMap, false); this.camController = new CameraController(this);
     this.skillController = new SkillController(this, this.mapRenderer, {
-      isBlocked: () => this.isPaused || Boolean(this.getUIScene()?.isModalOpen()), isGestureActive: () => this.camController.isGestureActive,
+      isBlocked: () => this.isPaused || Boolean(this.getUIScene()?.isModalOpen()), isPointBlocked: (p) => this.isUiPointBlocked(p), isGestureActive: () => this.camController.isGestureActive,
       getEnemies: () => this.enemies, onHydraDeployed: () => this.game.events.emit('hydra-deployed'), onHydraTargeting: (a) => this.game.events.emit('hydra-targeting-changed', a),
     });
     this.towerSynergy = new TowerSynergy(this);
@@ -57,7 +57,7 @@ export class GameScene extends Phaser.Scene {
       onSpywareKilled: (r) => { this.cpu += this.computeScaledKillCpu(r); soundFX.playExplosion(); this.emitHud(); },
       onAlert: (text, colorHex) => this.game.events.emit('boss-ability-alert', { text, colorHex }),
     });
-    this.targetedSkills = new TargetedSkillController(this, { getCpu: () => this.cpu, spend: (a) => { this.cpu -= a; this.emitHud(); }, isBlocked: () => this.isPaused || Boolean(this.getUIScene()?.isModalOpen()), isGestureActive: () => this.camController.isGestureActive, getCdMult: () => this.modifiers.player.skillCdMult, getTowers: () => this.towers, getEnemies: () => this.enemies });
+    this.targetedSkills = new TargetedSkillController(this, { getCpu: () => this.cpu, spend: (a) => { this.cpu -= a; this.emitHud(); }, isBlocked: () => this.isPaused || Boolean(this.getUIScene()?.isModalOpen()), isPointBlocked: (p) => this.isUiPointBlocked(p), isGestureActive: () => this.camController.isGestureActive, getCdMult: () => this.modifiers.player.skillCdMult, getTowers: () => this.towers, getEnemies: () => this.enemies });
     this.socketHighlight = this.add.graphics().setDepth(8); this.bossFieldGfx = this.add.graphics().setDepth(7);
     this.activeMap.sockets.forEach((s) => this.registerSocket(s, false));
     if (saveToLoad) { this.restoreFromSave(saveToLoad); } else { this.camController.fitBounds(this.activeMap.bounds, this.phase, true); }
@@ -94,7 +94,6 @@ export class GameScene extends Phaser.Scene {
     this.mapRenderer.animateBranchExpansion(this.activeMap.newBranch, wan, label, this.activeMap.bounds, false);
     this.cyberBg.updateCoverage(this.activeMap.bounds); this.activeMap.newSockets.forEach((s) => this.registerSocket(s, true)); this.emitHud();
   }
-  public triggerPurge(): void { this.triggerSkill('PURGE'); }
   public triggerSkill(skillId: string): void { if (!this.isPaused) { this.skillController.trigger(skillId, this.enemies, this.activeMap.coreServer, this.towers, this.activeMap.bounds); } }
   private awardCryptos(amount: number, label?: string): void { const s = Math.max(1, Math.round(amount * this.modifiers.player.cryptoMult)); SaveManager.addCryptos(s); this.game.events.emit('cryptos-gained', { amount: s, label }); }
   public repairCore(): boolean {
@@ -110,10 +109,15 @@ export class GameScene extends Phaser.Scene {
     for (const t of this.towers) { const c = this.diversityState.counts[t.towerType] ?? 1; t.setMetaMultipliers(c, getSignatureDamageMult(c), this.diversityState.damageMult); }
   }
   public saveAndExit(fromPhaseClear = false): void {
-    const towers = this.towers.map((t) => { const s = this.towerSockets.get(t); return s ? { socketId: s.id, type: t.towerType, level: t.level } : null; }).filter((x): x is { socketId: string; type: TowerType; level: number } => x !== null);
+    const scannerUsageByInstance: Record<string, number> = {};
+    const towers = this.towers.map((t): SavedTower | null => {
+      const s = this.towerSockets.get(t); if (!s) { return null; }
+      if (t.isScannerTower) { scannerUsageByInstance[t.instanceId] = t.scanCount; }
+      return { socketId: s.id, type: t.towerType, level: t.level, instanceId: t.instanceId, scanCount: t.scanCount };
+    }).filter((x): x is SavedTower => x !== null);
     const cleared = fromPhaseClear && this.integrity > 0;
     SaveManager.save({ seed: this.mapSeed, phase: cleared ? this.phase + 1 : this.phase, wave: cleared ? this.phase * 5 + 1 : this.waveManager.getCurrentWaveNumber(this.activeMap),
-      cpu: this.cpu, integrity: this.integrity, towers, modifiers: this.modifiers, usedCardIds: this.usedCardIds });
+      cpu: this.cpu, integrity: this.integrity, towers, scannerUsageByInstance, modifiers: this.modifiers, usedCardIds: this.usedCardIds });
     this.isPaused = false; this.tweens.resumeAll(); this.time.paused = false; musicEngine.setPaused(false);
     this.spywareSystem.reset(); this.scene.stop('UIScene'); this.scene.start('MenuScene');
   }
@@ -139,25 +143,28 @@ export class GameScene extends Phaser.Scene {
     const res = restoreRunFromSave(save, {
       mapGenerator: this.mapGenerator, mapRenderer: this.mapRenderer, camController: this.camController, waveManager: this.waveManager,
       registerSocket: (s, anim) => this.registerSocket(s, anim), hasSocketVisual: (id) => this.socketVisuals.has(id),
-      findSocket: (id) => this.sockets.find((s) => s.id === id), isSocketOccupied: (id) => this.occupiedSockets.has(id), placeTower: (s, t, l) => { this.placeTower(s, t, l); },
+      findSocket: (id) => this.sockets.find((s) => s.id === id), isSocketOccupied: (id) => this.occupiedSockets.has(id),
+      placeTower: (s, t, l, id, sc) => { this.placeTower(s, t, l, id, sc); },
     });
     this.cpu = res.cpu; this.integrity = res.integrity; this.phase = res.phase; this.activeMap = res.activeMap; this.modifiers = res.modifiers; this.usedCardIds = res.usedCardIds;
   }
+  public isCameraPanningOrPinching(): boolean { return this.camController?.isPanningOrGesture ?? false; }
+  private isUiPointBlocked(p: Phaser.Input.Pointer): boolean { return wasUiInputConsumed(p) || Boolean(this.getUIScene()?.isScreenPointBlocked(p.x, p.y)); }
   private registerSocket(sock: SocketCoord, animateIn: boolean): void { if (!this.sockets.some((s) => s.id === sock.id)) { this.sockets.push(sock); } this.socketVisuals.set(sock.id, this.mapRenderer.createSocket(sock, animateIn)); }
   private ensureModifiers(): RunModifiers { if (!this.modifiers?.player || !this.modifiers?.enemy) { this.modifiers = createDefaultModifiers(); } return this.modifiers; }
   private getUIScene(): UIScene | null { return this.scene.isActive('UIScene') ? (this.scene.get('UIScene') as UIScene) : null; }
   private drawSocketHighlight(sock: SocketCoord | null): void { this.socketHighlight.clear(); if (sock) { this.socketHighlight.lineStyle(6, NEON_PALETTE.cyan, 0.25).strokeCircle(sock.x, sock.y, 35).lineStyle(2.5, NEON_PALETTE.cyan, 0.98).strokeCircle(sock.x, sock.y, 31); } }
   public clearSelection(): void { this.drawSocketHighlight(null); this.selectTower(null); }
   private registerInputAndEvents(): void {
-    this.camController.bindDragToPan((p) => this.isPaused || wasUiInputConsumed(p) || Boolean(this.getUIScene()?.isModalOpen()), () => soundFX.unlock());
+    this.camController.bindDragToPan((p) => this.isPaused || this.isUiPointBlocked(p), () => soundFX.unlock());
     const onPointerDown = (p: Phaser.Input.Pointer): void => {
       soundFX.unlock();
-      this.downPoint = (this.camController.isGestureActive || this.isPaused || this.targetedSkills.isTargeting || this.skillController.isHydraTargeting || wasUiInputConsumed(p) || this.getUIScene()?.isModalOpen()) ? null : { x: p.x, y: p.y };
+      this.downPoint = (this.camController.isGestureActive || this.isPaused || this.targetedSkills.isTargeting || this.skillController.isHydraTargeting || this.isUiPointBlocked(p)) ? null : { x: p.x, y: p.y };
     };
     const onPointerUp = (p: Phaser.Input.Pointer): void => {
       if (this.camController.isGestureActive || !this.downPoint) { this.downPoint = null; return; }
       const moveDist = Math.hypot(p.x - this.downPoint.x, p.y - this.downPoint.y); this.downPoint = null;
-      if (moveDist >= 14 || this.isPaused || wasUiInputConsumed(p) || this.getUIScene()?.isModalOpen()) { return; }
+      if (moveDist >= 14 || this.isPaused || this.isUiPointBlocked(p)) { return; }
       const wp = this.cameras.main.getWorldPoint(p.x, p.y);
       let best: SocketCoord | null = null; let bestDist = SOCKET_TAP_RADIUS_PX;
       for (const s of this.sockets) { const d = Math.hypot(s.x - wp.x, s.y - wp.y); if (d <= bestDist) { bestDist = d; best = s; } }
@@ -173,7 +180,7 @@ export class GameScene extends Phaser.Scene {
       ['reroll-draft', () => { const c = this.economy.rerollCost; if (this.cpu >= c) { this.cpu -= c; this.economy.rerollCount += 1; this.emitHud(); this.openProtocolDraft(false); } }],
       ['set-paused', (paused: boolean) => { this.isPaused = paused; if (paused) { this.targetedSkills.cancel(); this.skillController.hydra.cancelTargeting(); this.tweens.pauseAll(); this.time.paused = true; musicEngine.setPaused(true); } else { this.tweens.resumeAll(); this.time.paused = false; musicEngine.setPaused(false); } }],
       ['hydra-skill-cancel', () => this.skillController.hydra.cancelTargeting()],
-      ['trigger-purge', () => this.triggerPurge()], ['trigger-skill', (skillId: string) => this.triggerSkill(skillId)], ['repair-core', () => this.repairCore()],
+      ['trigger-purge', () => this.triggerSkill('PURGE')], ['trigger-skill', (skillId: string) => this.triggerSkill(skillId)], ['repair-core', () => this.repairCore()],
       ['toggle-speed', () => { this.speed = this.speed === 1 ? 2 : 1; musicEngine.setSpeedMultiplier(this.speed); this.emitHud(); }],
       ['restart-game', () => { this.isPaused = false; this.tweens.resumeAll(); this.time.paused = false; musicEngine.setPaused(false); SaveManager.clear(); this.scene.restart({ loadSave: false }); }],
     ];
@@ -186,9 +193,9 @@ export class GameScene extends Phaser.Scene {
     if (!sock || this.occupiedSockets.has(sock.id) || this.cpu < cost) { return false; }
     this.cpu -= cost; this.placeTower(sock, type, 1); this.clearSelection(); soundFX.playBuild(); this.emitHud(); return true;
   }
-  private placeTower(sock: SocketCoord, type: TowerType, level: number): Tower {
+  private placeTower(sock: SocketCoord, type: TowerType, level: number, instanceId?: string, scanCount = 0): Tower {
     this.occupiedSockets.add(sock.id); this.socketVisuals.get(sock.id)?.setVisible(false);
-    const tower = new Tower(this, sock.x, sock.y, type, this.ensureModifiers()).setDepth(6);
+    const tower = new Tower(this, sock.x, sock.y, type, this.ensureModifiers(), instanceId, scanCount).setDepth(6);
     while (tower.level < Math.min(level, OVERCLOCK_CONFIG.maxLevel)) { tower.upgrade(); }
     this.towerSockets.set(tower, sock); this.socketTowers.set(sock.id, tower); this.towers.push(tower); this.syncTowerMeta(); return tower;
   }
@@ -208,10 +215,8 @@ export class GameScene extends Phaser.Scene {
     this.towers = this.towers.filter((t) => t !== tower); if (this.selectedTower === tower) { this.clearSelection(); } tower.destroy(); this.syncTowerMeta();
   }
   private handleScannerAutoPulse(tower: Tower): void {
-    if (this.isPaused || !tower.active || !tower.isScannerTower) { return; }
-    const cost = SaveManager.getCurrentScannerCost(); if (this.cpu < cost) { return; }
-    this.cpu -= cost; SaveManager.incrementScannerScans(); soundFX.playPurge();
-    this.spywareSystem.scanArea(tower.x, tower.y, tower.effectiveRange); this.emitHud();
+    const cost = tower.currentScanCost; if (this.isPaused || !tower.active || !tower.isScannerTower || this.cpu < cost) { return; }
+    this.cpu -= cost; tower.scanCount += 1; soundFX.playPurge(); this.spywareSystem.scanArea(tower.x, tower.y, tower.effectiveRange); this.emitHud();
   }
   private cleanTransientCombatStates(): void {
     this.targetedSkills.cancel(); this.skillController.reset(); this.spywareSystem.clearTransientStates();
@@ -268,12 +273,7 @@ export class GameScene extends Phaser.Scene {
     this.game.events.emit('protocol-draft-applied', { gained: res.chosen.playerDesc, enemyMut: res.enemyMutSummary }); this.expandToNextPhase();
   }
   private getHudState(): HudState {
-    const boss = this.activeBoss?.isActiveTarget ? this.activeBoss : null;
-    return {
-      cpu: this.cpu, integrity: this.integrity, wave: this.waveManager.getCurrentWaveNumber(this.activeMap), totalWaves: this.phase * 5,
-      speed: this.speed, phase: this.phase, costMult: this.modifiers.player.costMult, skillCdMult: this.modifiers.player.skillCdMult, modifiers: this.modifiers,
-      bossHp: boss?.hp ?? 0, bossMaxHp: boss?.maxHp ?? 0, bossName: boss?.bossCtrl?.displayName, bossArchetype: boss?.bossCtrl?.archetypeLabel,
-      bossColor: boss?.bossCtrl?.color, bossShieldRatio: boss?.bossCtrl?.shieldRatio ?? 0, repairCost: this.economy.repairCost, repairPct: this.economy.repairPct, diversityCount: this.diversityState.uniqueTypes,
-    };
+    const b = this.activeBoss?.isActiveTarget ? this.activeBoss : null;
+    return { cpu: this.cpu, integrity: this.integrity, wave: this.waveManager.getCurrentWaveNumber(this.activeMap), totalWaves: this.phase * 5, speed: this.speed, phase: this.phase, costMult: this.modifiers.player.costMult, skillCdMult: this.modifiers.player.skillCdMult, modifiers: this.modifiers, bossHp: b?.hp ?? 0, bossMaxHp: b?.maxHp ?? 0, bossName: b?.bossCtrl?.displayName, bossArchetype: b?.bossCtrl?.archetypeLabel, bossColor: b?.bossCtrl?.color, bossShieldRatio: b?.bossCtrl?.shieldRatio ?? 0, repairCost: this.economy.repairCost, repairPct: this.economy.repairPct, diversityCount: this.diversityState.uniqueTypes };
   }
 }

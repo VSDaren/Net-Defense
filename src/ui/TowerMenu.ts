@@ -1,18 +1,14 @@
 import Phaser from 'phaser';
-import { NEON_PALETTE, OVERCLOCK_CONFIG, TOWER_CONFIGS, type TowerType } from '../config/gameConfig.ts';
+import { NEON_PALETTE, TOWER_CONFIGS, type TowerType } from '../config/gameConfig.ts';
 import type { SocketCoord } from '../config/mapPhases.ts';
-import type { Tower } from '../entities/Tower.ts';
-import { markUiInputConsumed, type TowerMenuSelection } from '../scenes/sceneEvents.ts';
+import { consumeUiPanelTransition, markUiInputConsumed, type TowerMenuSelection } from '../scenes/sceneEvents.ts';
 import { formatNetNumber } from '../utils/FormatNumber.ts';
-import { SaveManager } from '../utils/SaveManager.ts';
 import { SpriteFactory, type TowerSpriteKey } from '../utils/SpriteFactory.ts';
 import { getUiMetrics } from './HudWidgets.ts';
 import { ViewportClip } from './ViewportClip.ts';
 
 export interface TowerMenuCallbacks {
   readonly onBuild: (socket: SocketCoord, type: TowerType) => void;
-  readonly onUpgrade: (tower: Tower) => void;
-  readonly onSell: (tower: Tower) => void;
   readonly onClose: () => void;
 }
 
@@ -41,20 +37,36 @@ export class TowerMenu {
   private trackGfx: Phaser.GameObjects.Graphics | null = null;
   private stripBaseX = 0;
   private trackMeta: { x: number; y: number; w: number; contentW: number } | null = null;
+  private boundsRect: { left: number; right: number; top: number; bottom: number } | null = null;
   private dragStartX: number | null = null;
   private dragStartScroll = 0;
   private dragged = false;
+  private rightReservedPx = 122;
   private onMove?: (p: Phaser.Input.Pointer) => void;
   private onUp?: () => void;
-  private onWheel?: (_p: Phaser.Input.Pointer, _gos: unknown[], dx: number, dy: number) => void;
+  private onWheel?: (p: Phaser.Input.Pointer, _gos: unknown[], dx: number, dy: number) => void;
 
   constructor(scene: Phaser.Scene, callbacks: TowerMenuCallbacks) { this.scene = scene; this.callbacks = callbacks; }
   public get isOpen(): boolean { return this.state !== null; }
-  public open(selection: TowerMenuSelection): void { this.state = { ...selection }; this.render(); }
+
+  public setRightReservedWidth(px: number): void {
+    this.rightReservedPx = Math.max(96, Math.round(px));
+  }
+
+  public hitsScreenPoint(x: number, y: number): boolean {
+    const b = this.boundsRect;
+    return b !== null && x >= b.left - 6 && x <= b.right + 6 && y >= b.top - 6 && y <= b.bottom + 6;
+  }
+
+  public open(selection: TowerMenuSelection): void {
+    if (selection.tower) { this.close(false); return; }
+    consumeUiPanelTransition(150);
+    this.state = { ...selection };
+    this.render();
+  }
 
   public updateState(cpu: number, costMult: number): void {
     if (!this.state || this.executingAction) { return; }
-    if (this.state.tower && !this.state.tower.active) { this.close(false); return; }
     if (this.state.cpu === cpu && this.state.costMult === costMult) { return; }
     this.state = { ...this.state, cpu, costMult };
     this.render();
@@ -74,8 +86,9 @@ export class TowerMenu {
   public relayout(): void { if (this.state) { this.render(); } }
 
   public close(notify = true): void {
-    this.clearObjects();
     const hadState = this.state !== null;
+    if (hadState) { consumeUiPanelTransition(150); }
+    this.clearObjects();
     this.state = null;
     if (notify && hadState) { this.callbacks.onClose(); }
   }
@@ -90,7 +103,7 @@ export class TowerMenu {
   private clearObjects(): void {
     this.unbindScrollListeners();
     this.clip?.destroy(); this.clip = null;
-    this.strip = null; this.trackGfx = null; this.trackMeta = null;
+    this.strip = null; this.trackGfx = null; this.trackMeta = null; this.boundsRect = null;
     this.objects.forEach((o) => o.destroy());
     this.objects = [];
   }
@@ -100,28 +113,34 @@ export class TowerMenu {
     if (!this.state) { return; }
     const state = this.state;
     const m = getUiMetrics(this.scene);
-    const centerY = Math.round(m.height - 74 * m.uiScale);
-    const totalBaseW = state.tower ? 660 : 730;
-    const s = Math.min(m.uiScale, (m.width - m.safeX * 2) / totalBaseW);
+    const totalBaseW = 730;
+    const availLeft = m.safeX + 8;
+    const availRight = m.width - m.safeX - this.rightReservedPx;
+    const availW = Math.max(300, availRight - availLeft);
+    const s = Math.min(m.uiScale, availW / totalBaseW);
     const barW = Math.round(totalBaseW * s);
-    const barH = Math.round((state.tower ? 112 : 110) * s);
+    const barH = Math.round(110 * s);
+    const centerX = Math.max(availLeft + barW / 2, Math.min(m.width / 2, availRight - barW / 2));
+    const centerY = Math.round(m.height - 68 * m.uiScale);
+    const leftX = centerX - barW / 2;
+    this.boundsRect = { left: leftX, right: leftX + barW, top: centerY - barH / 2, bottom: centerY + barH / 2 };
 
-    const barBg = this.scene.add.rectangle(m.width / 2, centerY, barW, barH, NEON_PALETTE.background, 0.96)
+    const barBg = this.scene.add.rectangle(centerX, centerY, barW, barH, NEON_PALETTE.background, 0.96)
       .setStrokeStyle(2, NEON_PALETTE.cyan, 0.9).setDepth(22).setInteractive();
     barBg.on('pointerdown', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
       markUiInputConsumed(p); ev.stopPropagation();
       this.dragStartX = p.x; this.dragStartScroll = this.scrollX; this.dragged = false;
     });
+    barBg.on('pointerup', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+      markUiInputConsumed(p); ev.stopPropagation();
+    });
     this.objects.push(barBg);
 
-    const leftX = m.width / 2 - barW / 2;
     const pad = 12 * s;
     const closeW = 48 * s;
-    const closeH = (state.tower ? 86 : 82) * s;
+    const closeH = 82 * s;
     const closeX = leftX + barW - pad - closeW / 2;
-
-    if (!state.tower) { this.renderBuildDock(state, leftX, centerY, barW, barH, s, pad, closeW, closeX, closeH); }
-    else { this.renderTowerCard(state, state.tower, leftX, centerY, barW, s, pad, closeW, closeX, closeH); }
+    this.renderBuildDock(state, leftX, centerY, barW, barH, s, pad, closeW, closeX, closeH);
   }
 
   private renderBuildDock(
@@ -155,7 +174,8 @@ export class TowerMenu {
         markUiInputConsumed(p); ev.stopPropagation();
         this.dragStartX = p.x; this.dragStartScroll = this.scrollX; this.dragged = false;
       });
-      rect.on('pointerup', (p: Phaser.Input.Pointer) => {
+      rect.on('pointerup', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+        markUiInputConsumed(p); ev.stopPropagation();
         if (this.dragged || !affordable || p.x < viewLeft || p.x > viewLeft + viewW) { return; }
         this.executingAction = true;
         try { this.callbacks.onBuild(state.socket, opt.type); this.close(false); }
@@ -187,8 +207,8 @@ export class TowerMenu {
       if (this.maxScroll > 0) { this.setScroll(this.dragStartScroll - dx); }
     };
     this.onUp = (): void => { this.dragStartX = null; };
-    this.onWheel = (_p, _gos, dx, dy): void => {
-      if (this.maxScroll <= 0) { return; }
+    this.onWheel = (p, _gos, dx, dy): void => {
+      if (this.maxScroll <= 0 || !this.hitsScreenPoint(p.x, p.y)) { return; }
       const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
       this.setScroll(this.scrollX + delta * 0.7);
     };
@@ -212,65 +232,19 @@ export class TowerMenu {
     g.fillStyle(NEON_PALETTE.cyan, 0.9).fillRoundedRect(m.x + (this.scrollX / this.maxScroll) * (m.w - thumbW), m.y, thumbW, 5, 2.5);
   }
 
-  private renderTowerCard(
-    state: TowerMenuSelection, tower: Tower, leftX: number, centerY: number, barW: number,
-    s: number, pad: number, closeW: number, closeX: number, closeH: number,
-  ): void {
-    const gap = 10 * s; const infoW = Math.round(230 * s); const infoX = leftX + pad + infoW / 2;
-    const towerHex = `#${tower.definition.color.toString(16).padStart(6, '0')}`;
-    const rate = (1000 / tower.effectiveCooldownMs).toFixed(1);
-    const titleLabel = tower.isScannerTower ? `${tower.definition.label.toUpperCase()} · NIVEL ÚNICO` : `${tower.definition.label.toUpperCase()} · Lv.${tower.level}/${OVERCLOCK_CONFIG.maxLevel}`;
-    const statLabel = tower.isScannerTower ? `AUTO-ESCANEO 4s · RADIO ${tower.effectiveRange}px` : `DMG ${formatNetNumber(tower.effectiveDamage)} · CAD ${rate}/s · ALC ${tower.effectiveRange}`;
-    this.addText(infoX, centerY - 32 * s, titleLabel, 13 * s, towerHex, 24);
-    this.addText(infoX, centerY - 12 * s, statLabel, 10.5 * s, '#d9ebff', 24);
-    this.addText(infoX, centerY + 10 * s, tower.synergySummary ? `SINERGIA: ${tower.synergySummary}` : 'SINERGIA: NINGUNA ACTIVA', 10 * s, tower.synergySummary ? '#00ff88' : '#7a8ea8', 24);
-    if (tower.copyCount >= 3) { this.addText(infoX, centerY + 30 * s, `FIRMA SATURADA: -${tower.signaturePenaltyPct}% DAÑO`, 10 * s, tower.signaturePenaltyPct > 0 ? '#ff2a4b' : '#ffe600', 24); }
-    const btnW = (barW - pad * 2 - infoW - closeW - gap * 3) / 2; const btnH = 82 * s; const upgX = leftX + pad + infoW + gap + btnW / 2;
-    if (tower.isScannerTower) {
-      const scanCost = SaveManager.getCurrentScannerCost(); const totalScans = SaveManager.getScannerScans();
-      this.addButton(upgX, centerY, btnW, btnH, 0x42ffd5, false, s, [
-        { text: 'PULSO PASIVO 4s', dy: -20 * s, size: 12.5 * s, color: '#42ffd5' },
-        { text: `USOS: ${totalScans}`, dy: 0, size: 11 * s, color: '#d9e7ff' },
-        { text: `${formatNetNumber(scanCost)} CPU / USO`, dy: 21 * s, size: 12 * s, color: state.cpu >= scanCost ? '#00ff88' : '#ff2a4b' },
-      ], () => undefined);
-    } else {
-      const upgCost = tower.getUpgradeCost(); const isMax = upgCost === null || tower.level >= OVERCLOCK_CONFIG.maxLevel; const canUpgrade = !isMax && state.cpu >= upgCost;
-      this.addButton(upgX, centerY, btnW, btnH, NEON_PALETTE.yellow, canUpgrade, s, [
-        { text: isMax ? 'OVERCLOCK MAX' : 'MEJORAR / OC', dy: -20 * s, size: 13 * s, color: canUpgrade ? '#ffe600' : '#7a869a' },
-        { text: isMax ? `Lv.${tower.level}` : `Lv.${tower.level} → Lv.${tower.level + 1}`, dy: 0, size: 11 * s, color: canUpgrade ? '#d9e7ff' : '#647085' },
-        { text: isMax ? 'MÁXIMO' : `${formatNetNumber(upgCost)} CPU`, dy: 21 * s, size: 13 * s, color: isMax ? '#00f0ff' : canUpgrade ? '#00ff88' : '#ff2a4b' },
-      ], () => { if (canUpgrade) { this.callbacks.onUpgrade(tower); this.close(false); } });
-    }
-    this.addButton(upgX + btnW + gap, centerY, btnW, btnH, NEON_PALETTE.red, true, s, [
-      { text: 'VENDER', dy: -14 * s, size: 14 * s, color: '#ff5c7a' }, { text: `+${formatNetNumber(tower.getSellValue())} CPU`, dy: 14 * s, size: 14 * s, color: '#00ff88' },
-    ], () => { this.callbacks.onSell(tower); this.close(false); });
-    this.addCloseButton(closeX, centerY, closeW, closeH, s);
-  }
-
   private addCloseButton(x: number, y: number, w: number, h: number, s: number): void {
-    this.addButton(x, y, w, h, NEON_PALETTE.cyan, true, s, [{ text: '✕', dy: 0, size: 20 * s, color: '#00f0ff' }], () => this.close(true));
-  }
-
-  private addButton(
-    x: number, y: number, w: number, h: number, color: number, enabled: boolean, s: number,
-    lines: readonly { readonly text: string; readonly dy: number; readonly size: number; readonly color: string }[], onTap: () => void,
-  ): void {
-    const rect = this.scene.add.rectangle(x, y, Math.round(w), Math.round(h), NEON_PALETTE.surface, enabled ? 0.96 : 0.65)
-      .setStrokeStyle(Math.max(1.5, 2 * s), enabled ? color : 0x455269, enabled ? 0.95 : 0.45)
-      .setDepth(23).setInteractive({ useHandCursor: enabled });
+    const rect = this.scene.add.rectangle(x, y, Math.round(w), Math.round(h), NEON_PALETTE.surface, 0.96)
+      .setStrokeStyle(Math.max(1.5, 2 * s), NEON_PALETTE.cyan, 0.95).setDepth(23).setInteractive({ useHandCursor: true });
     rect.on('pointerdown', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
-      markUiInputConsumed(p); ev.stopPropagation(); this.executingAction = true;
-      try { onTap(); } finally { this.executingAction = false; }
+      markUiInputConsumed(p); ev.stopPropagation(); this.close(true);
     });
-    this.objects.push(rect);
-    for (const line of lines) { this.addText(x, y + line.dy, line.text, line.size, line.color, 24); }
+    rect.on('pointerup', (p: Phaser.Input.Pointer, _lx: number, _ly: number, ev: Phaser.Types.Input.EventData) => {
+      markUiInputConsumed(p); ev.stopPropagation();
+    });
+    this.objects.push(rect, this.makeText(x, y, '✕', 20 * s, '#00f0ff').setDepth(24));
   }
 
   private makeText(x: number, y: number, content: string, fontSizePx: number, color: string): Phaser.GameObjects.Text {
     return this.scene.add.text(x, y, content, { fontFamily: 'monospace', fontSize: `${Math.max(8, Math.round(fontSizePx))}px`, fontStyle: 'bold', color }).setOrigin(0.5);
-  }
-
-  private addText(x: number, y: number, content: string, fontSizePx: number, color: string, depth: number): void {
-    this.objects.push(this.makeText(x, y, content, fontSizePx, color).setDepth(depth));
   }
 }

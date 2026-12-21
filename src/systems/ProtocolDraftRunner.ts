@@ -19,7 +19,7 @@ export function restoreRunFromSave(
     readonly hasSocketVisual: (id: string) => boolean;
     readonly findSocket: (id: string) => SocketCoord | undefined;
     readonly isSocketOccupied: (id: string) => boolean;
-    readonly placeTower: (s: SocketCoord, type: TowerType, level: number) => void;
+    readonly placeTower: (s: SocketCoord, type: TowerType, level: number, instanceId?: string, scanCount?: number) => void;
   },
 ): { cpu: number; integrity: number; phase: number; activeMap: PhaseMapConfig; modifiers: RunModifiers; usedCardIds: string[] } {
   const cpu = save.cpu;
@@ -44,7 +44,8 @@ export function restoreRunFromSave(
   for (const saved of save.towers) {
     const sock = ctx.findSocket(saved.socketId);
     if (sock && !ctx.isSocketOccupied(sock.id) && saved.type in TOWER_CONFIGS) {
-      ctx.placeTower(sock, saved.type as TowerType, saved.level);
+      const restoredScans = saved.scanCount ?? (saved.instanceId ? save.scannerUsageByInstance?.[saved.instanceId] : 0) ?? 0;
+      ctx.placeTower(sock, saved.type as TowerType, saved.level, saved.instanceId, restoredScans);
     }
   }
   ctx.waveManager.prepareWave(save.wave, activeMap, 1200);

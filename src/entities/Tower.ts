@@ -1,15 +1,11 @@
 import Phaser from 'phaser';
 import {
-  ECONOMY_CONFIG,
-  OVERCLOCK_CONFIG,
-  TOWER_CONFIGS,
-  getOverclockStatMultiplier,
-  getOverclockUpgradeCost,
-  type TowerDefinition,
-  type TowerType,
+  ECONOMY_CONFIG, OVERCLOCK_CONFIG, TOWER_CONFIGS,
+  getOverclockStatMultiplier, getOverclockUpgradeCost, type TowerDefinition, type TowerType,
 } from '../config/gameConfig.ts';
 import { createDefaultModifiers, getScaledTowerCost, type RunModifiers } from '../config/protocolCards.ts';
 import { SpriteFactory, type TowerSpriteKey } from '../utils/SpriteFactory.ts';
+import { getScannerScanCost } from '../utils/SaveManager.ts';
 import type { Enemy } from './Enemy.ts';
 import { Projectile } from './Projectile.ts';
 import { TowerBuffs, drawTowerDisabledSparks, drawTowerOverclockRings } from './TowerBuffs.ts';
@@ -23,16 +19,17 @@ const TOWER_SPRITE_MAP: Record<TowerType, TowerSpriteKey> = {
 
 function normalizeModifiers(modifiers?: RunModifiers): RunModifiers {
   const def = createDefaultModifiers();
-  return {
-    player: { ...def.player, ...(modifiers?.player ?? {}) },
-    enemy: { ...def.enemy, ...(modifiers?.enemy ?? {}) },
-  };
+  return { player: { ...def.player, ...(modifiers?.player ?? {}) }, enemy: { ...def.enemy, ...(modifiers?.enemy ?? {}) } };
 }
 
+let nextTowerInstanceSeq = 0;
+
 export class Tower extends Phaser.GameObjects.Container {
+  public readonly instanceId: string;
   public readonly towerType: TowerType;
   public readonly definition: TowerDefinition;
   public level: number = OVERCLOCK_CONFIG.minLevel;
+  public scanCount = 0;
   public disabledTimer = 0;
   public invertedTimer = 0;
   public readonly status = new TowerStatusState();
@@ -47,8 +44,11 @@ export class Tower extends Phaser.GameObjects.Container {
   private fireRateDebuff = 1; private selected = false; private modifiers: RunModifiers;
   public copyCount = 1; public signatureMult = 1; private diversityMult = 1; public synergySummary = '';
 
-  constructor(scene: Phaser.Scene, x: number, y: number, type: TowerType, modifiers: RunModifiers = createDefaultModifiers()) {
+  constructor(scene: Phaser.Scene, x: number, y: number, type: TowerType, modifiers: RunModifiers = createDefaultModifiers(), instanceId?: string, scanCount = 0) {
     super(scene, x, y);
+    nextTowerInstanceSeq += 1;
+    this.instanceId = instanceId && instanceId.length > 0 ? instanceId : `tw_${nextTowerInstanceSeq}_${Date.now().toString(36)}`;
+    this.scanCount = Math.max(0, Math.floor(scanCount));
     this.towerType = type;
     this.definition = TOWER_CONFIGS[type];
     this.modifiers = normalizeModifiers(modifiers);
@@ -92,6 +92,7 @@ export class Tower extends Phaser.GameObjects.Container {
   }
   public setFireRateDebuff(mult: number): void { this.fireRateDebuff = Phaser.Math.Clamp(mult, 0.25, 1); }
   public get isScannerTower(): boolean { return Boolean(this.definition.noUpgrade); }
+  public get currentScanCost(): number { return getScannerScanCost(this.scanCount); }
   public get autoScanIntervalMs(): number { return this.definition.manualScanCooldownMs ?? 4000; }
   public get autoScanRemainingMs(): number { return this.scanCooldownMs; }
   public getUpgradeCost(): number | null {

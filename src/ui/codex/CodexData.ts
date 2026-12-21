@@ -90,14 +90,14 @@ export const CODEX_TOWERS: readonly CodexEntry[] = [
   towerEntry('nanite', 'NANITE', 'NANITE', 'NUBE CORROSIVA / ANTI-REGEN',
     'Libera nubes persistentes de nanobots sobre la pista que infligen daño corrosivo acumulable por segundo y reducen 65% la regeneración de jefes.', 0.42, 0.44, 0.54, 0.82),
   towerEntry('scanner', 'SCANNER', 'SCANNER', 'ESCANEO AUTOMÁTICO ANTI-SPYWARE',
-    'Torre pasiva de nivel único. Escanea automáticamente su radio cada 4s gastando CPU persistente (50 -> 150 -> 275 -> 450... máx 2500) para exponer a Spyware.', 0.05, 0.4, 0.48, 0.51),
+    'Torre pasiva de nivel único. Escanea su radio cada 4s con contador propio (25 CPU inicial; escala tras 175 usos hasta tope 2500 CPU) para exponer a Spyware.', 0.05, 0.4, 0.48, 0.51),
 ];
 
 export const CODEX_THREATS: readonly CodexEntry[] = [
   threatEntry('common_virus', 'COMMON_VIRUS', 'VIRUS', 'NIVEL I', 'INSECTO VELOZ', 'Despliegue rápido y baja HP. Sigue la ruta estándar en oleadas continuas.', 'NULO', 0.08, 0.2),
   threatEntry('dos_pkg', 'DOS_PKG', 'DoS PKG', 'NIVEL II', 'PAQUETE FRACTURABLE', 'Aparece en grupo por todos los carriles; al entrar al último tramo muestra telegraph de 0.6s y se divide en unidades DoS.', 'ESTÁNDAR', 0.25, 0.45),
   threatEntry('dos', 'DOS', 'DoS', 'NIVEL I', 'UNIDAD DIVIDIDA', 'Rápida y compacta. Inflige 5% de daño de integridad al servidor y no puede volver a dividirse.', 'NULO', 0.08, 0.28),
-  threatEntry('spyware', 'SPYWARE', 'SPYWARE', 'SIGILO', 'INFILTRADOR DE FONDO', 'Opera indetectable en segundo plano borrando 1 torre al azar cada 25s (1.5s telegraph). Solo Scanner Reveal lo expone.', 'CAPA FONDO', 0.85, 0.9),
+  threatEntry('spyware', 'SPYWARE', 'SPYWARE', 'SIGILO', 'INFILTRADOR DE FONDO', 'Opera oculto en segundo plano; cada 40s abre un casteo visible de 6s para borrar 1 torre y permanece 1.5s expuesto tras borrarla.', 'CAPA FONDO', 0.85, 0.9),
   threatEntry('ddos', 'DDOS', 'DDOS', 'NIVEL I', 'ENJAMBRE VELOZ', 'Paquetes ligeros de alta velocidad enviados en masa para saturar defensas lentas.', 'NULO', 0.08, 0.25),
   threatEntry('trojan', 'TROJAN', 'TROYANO', 'NIVEL II', 'CONTENEDOR BIFURCADO', 'Al destruirse se divide en 2 Mini-Paquetes rápidos que siguen avanzando.', 'ESTÁNDAR', 0.25, 0.4),
   threatEntry('trojan_mini', 'TROJAN_MINI', 'MINI-PKT', 'NIVEL I', 'FRAGMENTO RESIDUAL', 'Sub-paquete ágil liberado tras destruir un Troyano.', 'NULO', 0.08, 0.2),

@@ -30,6 +30,7 @@ export interface TargetedSkillHost {
   readonly getCpu: () => number;
   readonly spend: (amount: number) => void;
   readonly isBlocked: () => boolean;
+  readonly isPointBlocked?: (p: Phaser.Input.Pointer) => boolean;
   readonly isGestureActive?: () => boolean;
   readonly getCdMult: () => number;
   readonly getTowers: () => readonly Tower[];
@@ -123,7 +124,7 @@ export class TargetedSkillController {
     const down = this.downPos; this.downPos = null;
     if (this.host.isGestureActive?.()) { return; }
     if (!this.pending || !down) { return; }
-    if (Math.hypot(p.x - down.x, p.y - down.y) >= 14 || this.host.isBlocked() || wasUiInputConsumed(p)) { return; }
+    if (Math.hypot(p.x - down.x, p.y - down.y) >= 14 || this.host.isBlocked() || this.host.isPointBlocked?.(p) || wasUiInputConsumed(p)) { return; }
     const w = this.world(p);
     if (!p.wasTouch) { this.cursor = w; this.confirm(); return; }
     const r = TARGETED_SKILLS[this.pending].radius;

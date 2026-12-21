@@ -5,6 +5,8 @@ export interface SavedTower {
   socketId: string;
   type: string;
   level: number;
+  instanceId?: string;
+  scanCount?: number;
 }
 
 export interface SaveData {
@@ -13,7 +15,8 @@ export interface SaveData {
   wave: number;
   cpu: number;
   integrity: number;
-  towers: Array<{ socketId: string; type: string; level: number }>;
+  towers: SavedTower[];
+  scannerUsageByInstance?: Record<string, number>;
   modifiers?: RunModifiers;
   usedCardIds?: string[];
 }
@@ -22,21 +25,34 @@ export interface MetaProgress {
   cryptos: number;
   unlockedSkills: string[];
   equippedSkills: string[];
-  scannerScans: number;
 }
 
+export const SCANNER_BASE_COST_CPU = 25;
+export const SCANNER_FIRST_STEP_USES = 175;
+export const SCANNER_STEP_INTERVAL = 50;
 export const SCANNER_MAX_COST_CPU = 2500;
 
-export function getScannerScanCost(totalScans: number): number {
-  const scans = Math.max(0, Math.floor(totalScans));
-  if (scans < 100) { return 50; }
-  const tier = Math.floor((scans - 100) / 50);
+export function getScannerScanCost(instanceScans: number): number {
+  const scans = Math.max(0, Math.floor(instanceScans));
+  if (scans < SCANNER_FIRST_STEP_USES) { return SCANNER_BASE_COST_CPU; }
+  const tier = Math.floor((scans - SCANNER_FIRST_STEP_USES) / SCANNER_STEP_INTERVAL);
   return Math.min(SCANNER_MAX_COST_CPU, 150 + 100 * tier + 25 * tier * tier);
 }
 
 const SAVE_KEY = 'net_defense_save_v1';
 const META_KEY = 'net_defense_meta_v1';
 const MAX_EQUIPPED_SKILLS = 2;
+
+function sanitizeUsageMap(raw: unknown): Record<string, number> {
+  if (typeof raw !== 'object' || raw === null) { return {}; }
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k === 'string' && typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+      out[k] = Math.floor(v);
+    }
+  }
+  return out;
+}
 
 function parseSaveData(value: unknown): SaveData | null {
   if (typeof value !== 'object' || value === null) {
@@ -52,13 +68,19 @@ function parseSaveData(value: unknown): SaveData | null {
   ) {
     return null;
   }
-  const validTowers = obj['towers'].every((t) => {
-    if (typeof t !== 'object' || t === null) { return false; }
-    const item = t as Record<string, unknown>;
-    return typeof item['socketId'] === 'string' && typeof item['type'] === 'string' && typeof item['level'] === 'number';
-  });
-  if (!validTowers) {
-    return null;
+  const usageMap = sanitizeUsageMap(obj['scannerUsageByInstance']);
+  const towers: SavedTower[] = [];
+  for (const rawTower of obj['towers']) {
+    if (typeof rawTower !== 'object' || rawTower === null) { return null; }
+    const item = rawTower as Record<string, unknown>;
+    if (typeof item['socketId'] !== 'string' || typeof item['type'] !== 'string' || typeof item['level'] !== 'number') {
+      return null;
+    }
+    const instanceId = typeof item['instanceId'] === 'string' && item['instanceId'].length > 0 ? item['instanceId'] : undefined;
+    const rawScan = typeof item['scanCount'] === 'number' && Number.isFinite(item['scanCount']) && item['scanCount'] >= 0
+      ? Math.floor(item['scanCount'])
+      : (instanceId ? (usageMap[instanceId] ?? 0) : 0);
+    towers.push({ socketId: item['socketId'], type: item['type'], level: item['level'], instanceId, scanCount: rawScan });
   }
   const seed = typeof obj['seed'] === 'number' && Number.isFinite(obj['seed']) ? obj['seed'] : Date.now();
   const defMods = createDefaultModifiers();
@@ -76,7 +98,8 @@ function parseSaveData(value: unknown): SaveData | null {
     wave: obj['wave'],
     cpu: obj['cpu'],
     integrity: obj['integrity'],
-    towers: obj['towers'] as Array<{ socketId: string; type: string; level: number }>,
+    towers,
+    scannerUsageByInstance: usageMap,
     modifiers,
     usedCardIds,
   };
@@ -94,11 +117,8 @@ export class SaveManager {
   public static load(): SaveData | null {
     try {
       const raw = window.localStorage.getItem(SAVE_KEY);
-      if (!raw) {
-        return null;
-      }
-      const parsed: unknown = JSON.parse(raw);
-      return parseSaveData(parsed);
+      if (!raw) { return null; }
+      return parseSaveData(JSON.parse(raw) as unknown);
     } catch {
       return null;
     }
@@ -117,13 +137,12 @@ export class SaveManager {
   }
 
   public static getMeta(): MetaProgress {
-    const fallback: MetaProgress = { cryptos: 0, unlockedSkills: ['PURGE'], equippedSkills: ['PURGE'], scannerScans: 0 };
+    const fallback: MetaProgress = { cryptos: 0, unlockedSkills: ['PURGE'], equippedSkills: ['PURGE'] };
     try {
       const raw = window.localStorage.getItem(META_KEY);
       if (!raw) { return fallback; }
       const obj = JSON.parse(raw) as Record<string, unknown>;
       const cryptos = typeof obj['cryptos'] === 'number' && obj['cryptos'] >= 0 ? Math.floor(obj['cryptos']) : 0;
-      const scannerScans = typeof obj['scannerScans'] === 'number' && obj['scannerScans'] >= 0 ? Math.floor(obj['scannerScans']) : 0;
       const unlocked = Array.isArray(obj['unlockedSkills'])
         ? obj['unlockedSkills'].filter((x): x is string => typeof x === 'string' && x in ALL_RANGE_SKILLS)
         : [];
@@ -131,25 +150,10 @@ export class SaveManager {
       const equipped = Array.isArray(obj['equippedSkills'])
         ? obj['equippedSkills'].filter((x): x is string => typeof x === 'string' && unlocked.includes(x)).slice(0, MAX_EQUIPPED_SKILLS)
         : ['PURGE'];
-      return { cryptos, unlockedSkills: [...new Set(unlocked)], equippedSkills: [...new Set(equipped)], scannerScans };
+      return { cryptos, unlockedSkills: [...new Set(unlocked)], equippedSkills: [...new Set(equipped)] };
     } catch {
       return fallback;
     }
-  }
-
-  public static getScannerScans(): number {
-    return SaveManager.getMeta().scannerScans;
-  }
-
-  public static getCurrentScannerCost(): number {
-    return getScannerScanCost(SaveManager.getScannerScans());
-  }
-
-  public static incrementScannerScans(): number {
-    const meta = SaveManager.getMeta();
-    meta.scannerScans += 1;
-    SaveManager.saveMeta(meta);
-    return meta.scannerScans;
   }
 
   private static saveMeta(meta: MetaProgress): void {

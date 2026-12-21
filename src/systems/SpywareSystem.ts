@@ -11,7 +11,7 @@ import { spawnSpywareScanWave } from './SpywareVfx.ts';
 export const SPYWARE_FIRST_WAVE = 4;
 export const SPYWARE_INTERVAL_WAVES = 2;
 export const MAX_ACTIVE_SPYWARE = 5;
-export const SPYWARE_ERASE_NORMAL_MS = 25000;
+export const SPYWARE_ERASE_NORMAL_MS = 40000;
 export const SPYWARE_ERASE_MAX_MS = 15000;
 
 export interface SpywareHost {

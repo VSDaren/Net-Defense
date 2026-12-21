@@ -57,26 +57,62 @@ export interface BuildTowerPayload {
 }
 
 export interface PointerStamp {
+  readonly id?: number;
   readonly event?: unknown;
   readonly downTime?: number;
+  readonly isDown?: boolean;
+}
+
+interface ConsumedStamp {
+  readonly ts: number;
+  readonly downTime: number;
 }
 
 let lastUiEvent: unknown = null;
 let lastUiDownTime = -1;
 let lastUiInputTs = 0;
+let panelGuardUntilTs = 0;
+const consumedPointers = new Map<number, ConsumedStamp>();
 
 export function markUiInputConsumed(pointer?: PointerStamp): void {
+  const now = performance.now();
+  const downTime = typeof pointer?.downTime === 'number' ? pointer.downTime : -1;
   lastUiEvent = pointer?.event ?? null;
-  lastUiDownTime = typeof pointer?.downTime === 'number' ? pointer.downTime : -1;
-  lastUiInputTs = performance.now();
+  lastUiDownTime = downTime;
+  lastUiInputTs = now;
+  if (typeof pointer?.id === 'number') {
+    consumedPointers.set(pointer.id, { ts: now, downTime });
+  }
+}
+
+export function consumeUiPanelTransition(guardMs = 170): void {
+  const now = performance.now();
+  lastUiInputTs = now;
+  panelGuardUntilTs = Math.max(panelGuardUntilTs, now + guardMs);
 }
 
 export function wasUiInputConsumed(pointer?: PointerStamp): boolean {
+  const now = performance.now();
+  if (now < panelGuardUntilTs) {
+    return true;
+  }
   if (pointer?.event !== undefined && pointer.event !== null && pointer.event === lastUiEvent) {
     return true;
   }
-  if (typeof pointer?.downTime === 'number' && lastUiDownTime > 0 && pointer.downTime === lastUiDownTime) {
+  const hasDownTime = typeof pointer?.downTime === 'number' && pointer.downTime > 0;
+  if (hasDownTime && lastUiDownTime > 0 && pointer.downTime === lastUiDownTime) {
     return true;
   }
-  return performance.now() - lastUiInputTs < 40;
+  if (typeof pointer?.id === 'number') {
+    const stamped = consumedPointers.get(pointer.id);
+    if (stamped !== undefined) {
+      const samePress = hasDownTime && stamped.downTime > 0 && pointer.downTime === stamped.downTime;
+      const withinFallbackWindow = pointer.isDown && now - stamped.ts < 250 && (!hasDownTime || stamped.downTime <= 0);
+      if (samePress || withinFallbackWindow) {
+        return true;
+      }
+      consumedPointers.delete(pointer.id);
+    }
+  }
+  return now - lastUiInputTs < 85;
 }
