@@ -15,6 +15,7 @@ interface ActiveHydraField {
 
 export interface HydraFieldHost {
   readonly isBlocked: () => boolean;
+  readonly isPointBlocked?: (p: Phaser.Input.Pointer) => boolean;
   readonly isGestureActive: () => boolean;
   readonly getEnemies: () => readonly Enemy[];
   readonly onDeployed: () => void;
@@ -136,7 +137,7 @@ export class HydraFieldController {
     const down = this.downPos;
     this.downPos = null;
     if (!this.targeting || !down || this.host.isGestureActive()) { return; }
-    if (Math.hypot(p.x - down.x, p.y - down.y) >= 14 || this.host.isBlocked() || wasUiInputConsumed(p)) { return; }
+    if (Math.hypot(p.x - down.x, p.y - down.y) >= 14 || this.host.isBlocked() || this.host.isPointBlocked?.(p) || wasUiInputConsumed(p)) { return; }
     const w = this.scene.cameras.main.getWorldPoint(p.x, p.y);
     const radius = ALL_RANGE_SKILLS.HYDRA_ATTACK.targetedRadius ?? 195;
     if (!p.wasTouch) {

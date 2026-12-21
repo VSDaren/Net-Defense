@@ -47,6 +47,7 @@ export class CameraController {
   public get isGestureActive(): boolean {
     return this.isPinching || performance.now() < this.pinchCooldownUntilTs;
   }
+  public get isPanningOrGesture(): boolean { return this.isDragging || this.isGestureActive; }
 
   public bindDragToPan(
     shouldIgnorePointer: (pointer: Phaser.Input.Pointer) => boolean,
@@ -175,8 +176,8 @@ export class CameraController {
   }
 
   public worldToScreen(x: number, y: number): Point2D {
-    const cam = this.scene.cameras.main;
-    return { x: (x - cam.worldView.x) * cam.zoom, y: (y - cam.worldView.y) * cam.zoom };
+    const cam = this.scene.cameras.main; const hw = cam.width * 0.5; const hh = cam.height * 0.5;
+    return { x: cam.x + hw + (x - (cam.scrollX + hw)) * cam.zoom, y: cam.y + hh + (y - (cam.scrollY + hh)) * cam.zoom };
   }
 
   public reset(): void {
@@ -203,12 +204,7 @@ export class CameraController {
     this.onWheel = undefined;
   }
 
-  private resetDrag(): void {
-    this.dragOrigin = null;
-    this.camOrigin = null;
-    this.dragPointerId = null;
-    this.isDragging = false;
-  }
+  private resetDrag(): void { this.dragOrigin = null; this.camOrigin = null; this.dragPointerId = null; this.isDragging = false; }
 
   private getActiveTouchPointers(): Phaser.Input.Pointer[] {
     const mgr = this.scene.input.manager;

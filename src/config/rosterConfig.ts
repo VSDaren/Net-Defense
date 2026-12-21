@@ -39,7 +39,7 @@ export const TOWER_CONFIGS: Readonly<Record<TowerType, TowerDefinition>> = {
   scanner: {
     type: 'scanner', label: 'Scanner Reveal', costCpu: 175, range: 165, cooldownMs: 4000, damage: 0,
     projectileSpeed: 0, slowFactor: 0, slowDurationMs: 0, color: ROSTER_COLORS.scanner,
-    noUpgrade: true, manualScanCostCpu: 50, manualScanCooldownMs: 4000,
+    noUpgrade: true, manualScanCostCpu: 25, manualScanCooldownMs: 4000,
   },
 };
 

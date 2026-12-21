@@ -57,26 +57,54 @@ export interface BuildTowerPayload {
 }
 
 export interface PointerStamp {
+  readonly id?: number;
   readonly event?: unknown;
   readonly downTime?: number;
+  readonly isDown?: boolean;
 }
 
 let lastUiEvent: unknown = null;
 let lastUiDownTime = -1;
 let lastUiInputTs = 0;
+let panelGuardUntilTs = 0;
+const consumedPointerTimes = new Map<number, number>();
 
 export function markUiInputConsumed(pointer?: PointerStamp): void {
+  const now = performance.now();
   lastUiEvent = pointer?.event ?? null;
   lastUiDownTime = typeof pointer?.downTime === 'number' ? pointer.downTime : -1;
-  lastUiInputTs = performance.now();
+  lastUiInputTs = now;
+  if (typeof pointer?.id === 'number') {
+    consumedPointerTimes.set(pointer.id, now);
+  }
+}
+
+export function consumeUiPanelTransition(guardMs = 170): void {
+  const now = performance.now();
+  lastUiInputTs = now;
+  panelGuardUntilTs = Math.max(panelGuardUntilTs, now + guardMs);
 }
 
 export function wasUiInputConsumed(pointer?: PointerStamp): boolean {
+  const now = performance.now();
+  if (now < panelGuardUntilTs) {
+    return true;
+  }
   if (pointer?.event !== undefined && pointer.event !== null && pointer.event === lastUiEvent) {
     return true;
   }
   if (typeof pointer?.downTime === 'number' && lastUiDownTime > 0 && pointer.downTime === lastUiDownTime) {
     return true;
   }
-  return performance.now() - lastUiInputTs < 40;
+  if (typeof pointer?.id === 'number') {
+    const stamped = consumedPointerTimes.get(pointer.id);
+    if (stamped !== undefined) {
+      if (pointer.isDown || now - stamped < 600) {
+        if (!pointer.isDown) { consumedPointerTimes.delete(pointer.id); }
+        return true;
+      }
+      consumedPointerTimes.delete(pointer.id);
+    }
+  }
+  return now - lastUiInputTs < 85;
 }

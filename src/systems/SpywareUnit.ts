@@ -6,9 +6,10 @@ import type { Tower } from '../entities/Tower.ts';
 import { soundFX } from '../utils/SoundFX.ts';
 import { SPRITE_KEYS, SpriteFactory } from '../utils/SpriteFactory.ts';
 import { spawnFloatingText, spawnNeonExplosion } from '../utils/VfxHelper.ts';
-import { drawSpywareBgRings, drawSpywareEraseReticle, drawSpywareRevealArc } from './SpywareVfx.ts';
+import { drawSpywareBgRings, drawSpywareEraseReticle, drawSpywareRevealArc, pickSpywareRoamPoint } from './SpywareVfx.ts';
 
-export const TELEGRAPH_DURATION_MS = 1500;
+export const CAST_WINDOW_MS = 6000;
+export const POST_ERASE_VISIBLE_MS = 1500;
 export const REVEAL_WINDOW_MS = 11500;
 
 export interface SpywareUnitCallbacks {
@@ -32,7 +33,8 @@ export class SpywareUnit {
   private readonly reticleGfx: Phaser.GameObjects.Graphics;
   private targetRoam: Point2D;
   private eraseTimerMs: number;
-  private telegraphMs = 0;
+  private castMs = 0;
+  private postEraseMs = 0;
   private targetTower: Tower | null = null;
   private revealRemainingMs = 0;
   private revealedEnemy: Enemy | null = null;
@@ -70,6 +72,9 @@ export class SpywareUnit {
     if (this.isDead) { return false; }
     const exposed = this.exposedEnemy;
     if (exposed) {
+      if (this.castMs > 0 || this.postEraseMs > 0) {
+        return false;
+      }
       if (Math.hypot(exposed.x - x, exposed.y - y) <= radius) {
         this.revealRemainingMs = REVEAL_WINDOW_MS;
         spawnFloatingText(this.scene, exposed.x, exposed.y - 28, 'EXPOSICIÓN EXTENDIDA!', '#42ffd5');
@@ -81,30 +86,8 @@ export class SpywareUnit {
       return false;
     }
 
-    this.cancelTelegraph();
     this.revealRemainingMs = REVEAL_WINDOW_MS;
-    this.bgContainer.setVisible(false);
-
-    const enemy = new Enemy(
-      this.scene,
-      'spyware',
-      [this.pos, this.targetRoam],
-      {
-        onKilled: (_e, rewardCpu) => {
-          this.revealedEnemy = null;
-          this.revealRemainingMs = 0;
-          this.isDead = true;
-          this.cb.onKilled(this, rewardCpu);
-        },
-      },
-      this.pos,
-      1,
-      this.cb.getPhase(),
-    ).setDepth(6);
-    enemy.isPersistentRoamer = true;
-    enemy.hp = Math.max(1, Math.round(enemy.maxHp * this.savedHpRatio));
-    enemy.refreshHealthBar();
-    this.revealedEnemy = enemy;
+    this.ensureExposed(false);
     return true;
   }
 
@@ -112,41 +95,19 @@ export class SpywareUnit {
     if (this.isDead) { return; }
     this.ringAngle += deltaMs * 0.0024;
 
-    if (this.revealedEnemy) {
-      if (!this.revealedEnemy.isActiveTarget) {
-        this.revealedEnemy = null;
-        return;
-      }
-      this.pos = { x: this.revealedEnemy.x, y: this.revealedEnemy.y };
-      this.savedHpRatio = Phaser.Math.Clamp(this.revealedEnemy.hp / this.revealedEnemy.maxHp, 0.08, 1);
-      if (Math.hypot(this.pos.x - this.targetRoam.x, this.pos.y - this.targetRoam.y) < 28) {
-        this.pickNextRoamPoint();
-        this.revealedEnemy.setRoamTarget(this.targetRoam);
-      }
-      this.revealRemainingMs = Math.max(0, this.revealRemainingMs - deltaMs);
-      drawSpywareRevealArc(this.reticleGfx, this.revealedEnemy.x, this.revealedEnemy.y, this.revealRemainingMs, REVEAL_WINDOW_MS);
-      if (this.revealRemainingMs === 0) {
-        this.revealedEnemy.silentRemove();
-        this.revealedEnemy = null;
-        this.bgContainer.setPosition(this.pos.x, this.pos.y).setVisible(true);
-        this.reticleGfx.clear();
-        spawnFloatingText(this.scene, this.pos.x, this.pos.y - 24, 'SPYWARE OCULTO EN FONDO', '#00d9ff');
-      }
-      return;
-    }
-
-    this.bgContainer.setVisible(true);
-    this.stepBackgroundRoam(deltaMs);
-    drawSpywareBgRings(this.bgRingsGfx, this.ringAngle);
-
-    if (this.telegraphMs > 0) {
+    // 1. Active 6s Erase Cast Window (visible & prioritized by towers in range)
+    if (this.castMs > 0) {
       if (!this.targetTower || !this.targetTower.active) {
-        this.cancelTelegraph();
+        this.cancelCastState();
+        if (this.revealRemainingMs <= 0) { this.hideToBackground(); }
         return;
       }
-      this.telegraphMs = Math.max(0, this.telegraphMs - deltaMs);
-      drawSpywareEraseReticle(this.reticleGfx, this.pos, this.targetTower, this.telegraphMs, TELEGRAPH_DURATION_MS);
-      if (this.telegraphMs === 0) {
+      const enemy = this.ensureExposed(true);
+      this.syncFromExposedEnemy(enemy, false);
+      this.castMs = Math.max(0, this.castMs - deltaMs);
+      drawSpywareEraseReticle(this.reticleGfx, this.pos, this.targetTower, this.castMs, CAST_WINDOW_MS);
+
+      if (this.castMs === 0) {
         const victim = this.targetTower;
         this.targetTower = null;
         this.reticleGfx.clear();
@@ -156,33 +117,59 @@ export class SpywareUnit {
           spawnFloatingText(this.scene, victim.x, victim.y - 30, 'TORRE ELIMINADA POR SPYWARE!', '#ff2a4b');
           this.cb.onEraseTower(victim);
         }
+        // Remain visible/exposed for 1.5s post-erase before hiding and cleaning cast state
+        this.revealRemainingMs = 0;
+        this.postEraseMs = POST_ERASE_VISIBLE_MS;
+        this.pickNextRoamPoint();
+        this.revealedEnemy?.setRoamTarget(this.targetRoam);
       }
       return;
     }
 
-    this.eraseTimerMs -= deltaMs;
-    if (this.eraseTimerMs <= 0) {
-      const activeTowers = this.cb.getTowers().filter((t) => t.active);
-      if (activeTowers.length === 0) {
-        this.eraseTimerMs = 2500;
-        return;
+    // 2. Post-Erase 1.5s Visible Window
+    if (this.postEraseMs > 0) {
+      const enemy = this.ensureExposed(false);
+      this.syncFromExposedEnemy(enemy, true);
+      this.postEraseMs = Math.max(0, this.postEraseMs - deltaMs);
+      drawSpywareRevealArc(this.reticleGfx, this.pos.x, this.pos.y, this.postEraseMs, POST_ERASE_VISIBLE_MS, NEON_PALETTE.crimson);
+      if (this.postEraseMs === 0 && this.revealRemainingMs <= 0) {
+        this.hideToBackground();
       }
-      this.eraseTimerMs = this.cb.getEraseIntervalMs();
-      this.targetTower = activeTowers[Math.floor(Math.random() * activeTowers.length)];
-      this.telegraphMs = TELEGRAPH_DURATION_MS;
-      soundFX.playAlarm();
-      this.cb.onAlert('ALERTA: SPYWARE ESCANEANDO TORRE PARA BORRADO (1.5s)', '#00d9ff');
+      return;
     }
+
+    // 3. Scanner Reveal Window
+    if (this.revealRemainingMs > 0) {
+      const enemy = this.ensureExposed(false);
+      this.syncFromExposedEnemy(enemy, true);
+      this.revealRemainingMs = Math.max(0, this.revealRemainingMs - deltaMs);
+      drawSpywareRevealArc(this.reticleGfx, this.pos.x, this.pos.y, this.revealRemainingMs, REVEAL_WINDOW_MS);
+      this.tickEraseCountdown(deltaMs);
+      if (this.castMs === 0 && this.revealRemainingMs === 0) {
+        this.hideToBackground();
+      }
+      return;
+    }
+
+    // 4. Hidden Background Stealth Roam
+    if (this.revealedEnemy) {
+      this.hideToBackground();
+    }
+    this.bgContainer.setVisible(true);
+    this.stepBackgroundRoam(deltaMs);
+    drawSpywareBgRings(this.bgRingsGfx, this.ringAngle);
+    this.tickEraseCountdown(deltaMs);
   }
 
   public clearTransientStates(): void {
-    this.cancelTelegraph();
+    this.cancelCastState();
+    this.postEraseMs = 0;
+    this.revealRemainingMs = 0;
     if (this.revealedEnemy) {
       this.revealedEnemy.silentRemove();
       this.revealedEnemy = null;
     }
-    this.revealRemainingMs = 0;
-    this.bgContainer.setVisible(!this.isDead);
+    this.bgContainer.setPosition(this.pos.x, this.pos.y).setVisible(!this.isDead);
   }
 
   public destroy(): void {
@@ -192,8 +179,66 @@ export class SpywareUnit {
     this.reticleGfx.destroy();
   }
 
-  private cancelTelegraph(): void {
-    this.telegraphMs = 0;
+  private tickEraseCountdown(deltaMs: number): void {
+    this.eraseTimerMs -= deltaMs;
+    if (this.eraseTimerMs > 0) { return; }
+    const activeTowers = this.cb.getTowers().filter((t) => t.active);
+    if (activeTowers.length === 0) {
+      this.eraseTimerMs = 2500;
+      return;
+    }
+    this.eraseTimerMs = this.cb.getEraseIntervalMs();
+    this.targetTower = activeTowers[Math.floor(Math.random() * activeTowers.length)];
+    this.castMs = CAST_WINDOW_MS;
+    this.ensureExposed(true);
+    soundFX.playAlarm();
+    spawnFloatingText(this.scene, this.pos.x, this.pos.y - 30, '⚠ SPYWARE CASTEANDO BORRADO (6s)!', '#ff2a4b');
+    this.cb.onAlert('ALERTA: SPYWARE VISIBLE CASTEANDO BORRADO DE TORRE (6s)!', '#ff2a4b');
+  }
+
+  private ensureExposed(holdPosition: boolean): Enemy {
+    if (this.revealedEnemy && this.revealedEnemy.isActiveTarget) {
+      if (holdPosition) { this.revealedEnemy.setRoamTarget(this.pos); }
+      return this.revealedEnemy;
+    }
+    this.bgContainer.setVisible(false);
+    const dest = holdPosition ? this.pos : this.targetRoam;
+    const enemy = new Enemy(this.scene, 'spyware', [this.pos, dest], {
+      onKilled: (_e, rewardCpu) => {
+        this.revealedEnemy = null; this.cancelCastState(); this.postEraseMs = 0; this.revealRemainingMs = 0;
+        this.isDead = true; this.cb.onKilled(this, rewardCpu);
+      },
+    }, this.pos, 1, this.cb.getPhase()).setDepth(6);
+    enemy.isPersistentRoamer = true;
+    enemy.hp = Math.max(1, Math.round(enemy.maxHp * this.savedHpRatio));
+    enemy.refreshHealthBar();
+    this.revealedEnemy = enemy;
+    return enemy;
+  }
+
+  private syncFromExposedEnemy(enemy: Enemy, allowRoam: boolean): void {
+    this.pos = { x: enemy.x, y: enemy.y };
+    this.savedHpRatio = Phaser.Math.Clamp(enemy.hp / enemy.maxHp, 0.08, 1);
+    if (allowRoam && Math.hypot(this.pos.x - this.targetRoam.x, this.pos.y - this.targetRoam.y) < 28) {
+      this.pickNextRoamPoint();
+      enemy.setRoamTarget(this.targetRoam);
+    }
+  }
+
+  private hideToBackground(): void {
+    if (this.revealedEnemy) {
+      this.revealedEnemy.silentRemove();
+      this.revealedEnemy = null;
+    }
+    this.reticleGfx.clear();
+    this.bgContainer.setPosition(this.pos.x, this.pos.y).setVisible(!this.isDead);
+    if (!this.isDead) {
+      spawnFloatingText(this.scene, this.pos.x, this.pos.y - 24, 'SPYWARE OCULTO EN FONDO', '#00d9ff');
+    }
+  }
+
+  private cancelCastState(): void {
+    this.castMs = 0;
     this.targetTower = null;
     this.reticleGfx.clear();
   }
@@ -212,19 +257,6 @@ export class SpywareUnit {
   }
 
   private pickNextRoamPoint(): void {
-    const towers = this.cb.getTowers().filter((t) => t.active);
-    if (towers.length > 0 && Math.random() < 0.72) {
-      const pick = towers[Math.floor(Math.random() * towers.length)];
-      const a = Math.random() * Math.PI * 2;
-      const d = 50 + Math.random() * 95;
-      this.targetRoam = { x: Math.round(pick.x + Math.cos(a) * d), y: Math.round(pick.y + Math.sin(a) * d) };
-      return;
-    }
-    const b = this.cb.getBounds();
-    const pad = 160;
-    this.targetRoam = {
-      x: Math.round(Phaser.Math.Linear(b.minX + pad, b.maxX - pad, 0.2 + Math.random() * 0.6)),
-      y: Math.round(Phaser.Math.Linear(b.minY + pad, b.maxY - pad, 0.2 + Math.random() * 0.6)),
-    };
+    this.targetRoam = pickSpywareRoamPoint(this.cb.getBounds(), this.cb.getTowers().filter((t) => t.active));
   }
 }

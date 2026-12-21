@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
-import { ALL_RANGE_SKILLS, NEON_PALETTE, type SkillId } from '../config/gameConfig.ts';
+import { NEON_PALETTE } from '../config/gameConfig.ts';
 import { createDefaultModifiers, type RunModifiers } from '../config/protocolCards.ts';
+import type { TargetedSkillsPayload } from '../systems/TargetedSkills.ts';
+import { AllRangeSkillButtons } from '../ui/AllRangeSkillButtons.ts';
 import { BossCinematic, type BossCinematicInfo } from '../ui/BossCinematic.ts';
 import { NetCodexOverlay } from '../ui/codex/NetCodexOverlay.ts';
 import {
-  createBossHealthBar, drawDamageVignette, drawPurgeButtonVisual,
+  createBossHealthBar, drawDamageVignette,
   getUiMetrics, layoutBossHealthBar, showBossAbilityAlert, updateBossHealthBar, type BossBarHandle,
 } from '../ui/HudWidgets.ts';
 import { createNeonModal, layoutNeonModal } from '../ui/ModalFactory.ts';
@@ -12,29 +14,19 @@ import { createModsSummaryModal, createProtocolDraftModal, layoutProtocolModal }
 import { TargetedSkillButtons } from '../ui/TargetedSkillButtons.ts';
 import { TopHudBar } from '../ui/TopHudBar.ts';
 import { TowerMenu } from '../ui/TowerMenu.ts';
+import { TowerRadialMenu } from '../ui/TowerRadialMenu.ts';
 import { externalMediaBridge } from '../utils/ExternalMediaBridge.ts';
 import { formatNetNumber } from '../utils/FormatNumber.ts';
 import { musicEngine } from '../utils/MusicEngine.ts';
-import { SaveManager } from '../utils/SaveManager.ts';
 import { soundFX } from '../utils/SoundFX.ts';
 import type { GameScene } from './GameScene.ts';
-import { markUiInputConsumed, type BossAlertPayload, type HudState, type ProtocolDraftPayload, type TowerMenuSelection } from './sceneEvents.ts';
-import type { TargetedSkillsPayload } from '../systems/TargetedSkills.ts';
-
-interface SkillButtonHandle {
-  readonly id: SkillId; readonly maxCooldownMs: number; readonly color: number;
-  readonly container: Phaser.GameObjects.Container; readonly ring: Phaser.GameObjects.Graphics; readonly subText: Phaser.GameObjects.Text;
-  cooldownMs: number;
-}
-const SKILL_SHORT_LABELS: Readonly<Record<SkillId, string>> = {
-  HYDRA_ATTACK: 'HYDRA', PURGE: 'PURGE', PACKET_FILTER: 'FILTER', EMP_BLACKOUT: 'EMP',
-  ZERO_DAY_EXPLOIT: 'EXPLOIT', BANDWIDTH_OVERCLOCK: 'OVERCLK', BLACKHOLE_ROUTING: 'B-HOLE',
-};
+import type { BossAlertPayload, HudState, ProtocolDraftPayload, TowerMenuSelection } from './sceneEvents.ts';
 
 export class UIScene extends Phaser.Scene {
-  private topHud!: TopHudBar;
-  private skillButtons: SkillButtonHandle[] = []; private targetedButtons!: TargetedSkillButtons; private skillPulsePhase = 0;
-  private towerMenu!: TowerMenu; private damageFlash!: Phaser.GameObjects.Graphics; private bossBar!: BossBarHandle; private codex!: NetCodexOverlay;
+  private topHud!: TopHudBar; private topBarH = 62;
+  private allRangeButtons!: AllRangeSkillButtons; private targetedButtons!: TargetedSkillButtons; private skillPulsePhase = 0;
+  private towerMenu!: TowerMenu; private radialMenu!: TowerRadialMenu;
+  private damageFlash!: Phaser.GameObjects.Graphics; private bossBar!: BossBarHandle; private codex!: NetCodexOverlay;
   private compromisedModal: Phaser.GameObjects.Container | null = null;
   private phaseVictoryModal: Phaser.GameObjects.Container | null = null;
   private protocolDraftModal: Phaser.GameObjects.Container | null = null;
@@ -43,19 +35,24 @@ export class UIScene extends Phaser.Scene {
   private activeCinematic: BossCinematic | null = null;
   private currentSpeed: 1 | 2 = 1; private lastIntegrity = 100; private currentWave = 1; private currentTotalWaves = 5; private currentPhase = 1;
   private currentSkillCdMult = 1; private currentModifiers: RunModifiers = createDefaultModifiers();
-  private hydraTargeting = false;
 
   constructor() { super({ key: 'UIScene' }); }
+  private getGame(): GameScene { return this.scene.get('GameScene') as GameScene; }
 
   public create(initialState?: HudState): void {
     const state: HudState = initialState ?? { cpu: 300, integrity: 100, wave: 1, totalWaves: 5, speed: 1, phase: 1 };
-    this.currentSpeed = state.speed; this.lastIntegrity = state.integrity; this.skillButtons = [];
+    this.currentSpeed = state.speed; this.lastIntegrity = state.integrity;
     this.compromisedModal = null; this.phaseVictoryModal = null; this.protocolDraftModal = null; this.modsModal = null; this.pauseModal = null; this.activeCinematic = null;
     this.towerMenu = new TowerMenu(this, {
-      onBuild: (socket, type) => (this.scene.get('GameScene') as GameScene).buildTower(socket, type),
-      onUpgrade: (tower) => (this.scene.get('GameScene') as GameScene).upgradeTower(tower),
-      onSell: (tower) => (this.scene.get('GameScene') as GameScene).sellTower(tower),
-      onClose: () => (this.scene.get('GameScene') as GameScene).clearSelection(),
+      onBuild: (socket, type) => this.getGame().buildTower(socket, type),
+      onClose: () => this.getGame().clearSelection(),
+    });
+    this.radialMenu = new TowerRadialMenu(this, {
+      getGameCamera: () => this.scene.isActive('GameScene') ? this.getGame().cameras.main : null,
+      isCameraGestureOrPanActive: () => this.scene.isActive('GameScene') ? this.getGame().isCameraPanningOrPinching() : false,
+      onUpgrade: (tower) => this.getGame().upgradeTower(tower),
+      onSell: (tower) => this.getGame().sellTower(tower),
+      onClose: () => this.getGame().clearSelection(),
     });
     this.topHud = new TopHudBar(this, {
       onRepair: () => this.game.events.emit('repair-core'),
@@ -67,27 +64,42 @@ export class UIScene extends Phaser.Scene {
       onPause: () => this.togglePauseModal(),
     });
     this.topHud.refreshAudio(!soundFX.muted, musicEngine.isEnabled());
+    this.allRangeButtons = new AllRangeSkillButtons(this, {
+      getCdMult: () => this.currentSkillCdMult,
+      onTrigger: (id) => { this.refreshSkills(); this.game.events.emit('trigger-skill', id); },
+      onHydraAimTap: () => { this.closeTowerMenu(); this.getGame().clearSelection(); this.game.events.emit('trigger-skill', 'HYDRA_ATTACK'); },
+    });
     this.targetedButtons = new TargetedSkillButtons(this, (id) => {
       if (this.isModalOpen()) { return; }
-      this.closeTowerMenu(); (this.scene.get('GameScene') as GameScene).clearSelection();
+      this.closeTowerMenu(); this.getGame().clearSelection();
       this.game.events.emit('targeted-skill-begin', id);
     });
-    this.createSkillButtons();
     this.bossBar = createBossHealthBar(this); this.damageFlash = this.add.graphics().setDepth(28).setAlpha(0);
     this.codex = new NetCodexOverlay(this);
-    this.applyHudState(state); this.layoutUi(); this.registerEvents();
+    this.applyHudState(state); this.layoutUi(); this.refreshSkills(); this.registerEvents();
   }
 
   public override update(_time: number, delta: number): void {
     this.topHud.update(delta);
-    if (!this.isModalOpen()) {
-      for (const s of this.skillButtons) { if (s.cooldownMs > 0) { s.cooldownMs = Math.max(0, s.cooldownMs - delta * this.currentSpeed); } }
-    }
-    this.skillPulsePhase = (this.skillPulsePhase + delta * 0.0018) % 1; this.refreshSkillButtons();
+    this.radialMenu.syncCamera();
+    if (!this.isModalOpen()) { this.allRangeButtons.tickCooldowns(delta * this.currentSpeed); }
+    this.skillPulsePhase = (this.skillPulsePhase + delta * 0.0018) % 1;
+    this.refreshSkills();
   }
 
-  public openTowerMenu(selection: TowerMenuSelection): void { if (!this.isModalOpen()) { this.towerMenu.open(selection); } }
-  public closeTowerMenu(): void { this.towerMenu.close(false); }
+  public openTowerMenu(selection: TowerMenuSelection): void {
+    if (this.isModalOpen()) { return; }
+    if (selection.tower) { this.towerMenu.close(false); this.radialMenu.open(selection); }
+    else { this.radialMenu.close(false); this.towerMenu.open(selection); }
+  }
+  public closeTowerMenu(): void { this.towerMenu.close(false); this.radialMenu.close(false); }
+
+  public isScreenPointBlocked(x: number, y: number): boolean {
+    if (this.isModalOpen() || y <= this.topBarH + 4) { return true; }
+    return this.allRangeButtons.hitsScreenPoint(x, y) || this.targetedButtons.hitsScreenPoint(x, y)
+      || this.towerMenu.hitsScreenPoint(x, y) || this.radialMenu.hitsScreenPoint(x, y);
+  }
+
   public triggerAlertBanner(text: string, colorHex: string): void {
     if (!this.bossBar) { return; }
     if (!this.bossBar.lastState) {
@@ -102,44 +114,34 @@ export class UIScene extends Phaser.Scene {
     this.activeCinematic = new BossCinematic(this, info, () => { this.activeCinematic = null; onComplete(); });
   }
 
+  private refreshSkills(): void {
+    this.allRangeButtons.redraw(this.skillPulsePhase);
+    this.targetedButtons.redraw(this.skillPulsePhase);
+  }
+
   private layoutUi(): void {
     const m = getUiMetrics(this);
     const { width, height, safeX, uiScale } = m;
-    const barH = this.topHud.layout(m);
+    const barH = this.topHud.layout(m); this.topBarH = barH;
     const rightEdge = width - safeX;
-    this.skillButtons.forEach((s, idx) => s.container.setPosition(rightEdge - (55 + idx * 102) * uiScale, height - 65 * uiScale).setScale(uiScale));
-    this.targetedButtons.layout(rightEdge, height - 65 * uiScale, uiScale, this.skillButtons.length);
+    const totalSkills = Math.max(1, this.allRangeButtons.count + this.targetedButtons.count);
+    const availH = Math.max(220, height - barH - 20 * uiScale);
+    const skillScale = Math.min(uiScale, availH / (totalSkills * 98));
+    const stepY = 96 * skillScale;
+    const colX = rightEdge - 56 * skillScale;
+    const bottomY = height - 56 * skillScale;
+    this.allRangeButtons.layoutVertical(colX, bottomY, stepY, skillScale);
+    this.targetedButtons.layoutVertical(colX, bottomY, stepY, skillScale, this.allRangeButtons.count);
+
+    const reservedRight = Math.round(114 * skillScale + 14);
+    this.towerMenu.setRightReservedWidth(reservedRight);
+    this.radialMenu.setSafeMargins(barH, reservedRight);
+
     layoutBossHealthBar(this.bossBar, width, barH, uiScale);
     drawDamageVignette(this.damageFlash, width, height);
     layoutNeonModal(this.compromisedModal, m); layoutNeonModal(this.phaseVictoryModal, m); layoutNeonModal(this.pauseModal, m);
     layoutProtocolModal(this.protocolDraftModal, m, 1040, 520); layoutProtocolModal(this.modsModal, m, 860, 470);
-    this.activeCinematic?.relayout(); this.codex.layout(m); this.towerMenu.relayout();
-  }
-
-  private createSkillButtons(): void {
-    const equipped = SaveManager.getMeta().equippedSkills.filter((id): id is SkillId => id in ALL_RANGE_SKILLS).slice(0, 2);
-    const list: SkillId[] = equipped.length > 0 ? equipped : ['PURGE'];
-    list.forEach((id, idx) => {
-      const def = ALL_RANGE_SKILLS[id]; const container = this.add.container(1208 - idx * 104, 728).setDepth(12);
-      const ring = this.add.graphics();
-      const title = this.add.text(0, -10, SKILL_SHORT_LABELS[id], { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
-      const subText = this.add.text(0, 11, 'LISTO', { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#00f0ff' }).setOrigin(0.5);
-      container.add([ring, title, subText]).setInteractive(new Phaser.Geom.Circle(0, 0, 44), Phaser.Geom.Circle.Contains);
-      const handle: SkillButtonHandle = { id, maxCooldownMs: def.cooldownMs, color: def.color, container, ring, subText, cooldownMs: 0 };
-      container.on('pointerdown', (p: Phaser.Input.Pointer, _x: number, _y: number, ev: Phaser.Types.Input.EventData) => {
-        markUiInputConsumed(p); ev.stopPropagation();
-        if (handle.cooldownMs > 0) { return; }
-        if (id === 'HYDRA_ATTACK') {
-          this.closeTowerMenu(); (this.scene.get('GameScene') as GameScene).clearSelection();
-          this.game.events.emit('trigger-skill', id);
-          return;
-        }
-        handle.cooldownMs = Math.round(handle.maxCooldownMs * this.currentSkillCdMult);
-        this.refreshSkillButtons(); this.game.events.emit('trigger-skill', id);
-      });
-      this.skillButtons.push(handle);
-    });
-    this.refreshSkillButtons();
+    this.activeCinematic?.relayout(); this.codex.layout(m); this.towerMenu.relayout(); this.radialMenu.relayout();
   }
 
   private showCompromisedModal(): void {
@@ -156,7 +158,7 @@ export class UIScene extends Phaser.Scene {
     const sub = `Oleadas ${(phase - 1) * 5 + 1}-${phase * 5} neutralizadas. Red lista para expansión.`;
     this.phaseVictoryModal = createNeonModal(this, `SUBRED ASEGURADA (FASE ${phase})`, sub, NEON_PALETTE.green, [
       { label: `Continuar Expansión (Fase ${phase + 1})`, x: 485, color: NEON_PALETTE.green, onClick: () => { this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null; this.game.events.emit('expand-next-phase'); } },
-      { label: 'Salir al Menú (Guardar)', x: 795, color: NEON_PALETTE.cyan, onClick: () => { this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null; (this.scene.get('GameScene') as GameScene).saveAndExit(true); } },
+      { label: 'Salir al Menú (Guardar)', x: 795, color: NEON_PALETTE.cyan, onClick: () => { this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null; this.getGame().saveAndExit(true); } },
     ]);
     layoutNeonModal(this.phaseVictoryModal, getUiMetrics(this));
   }
@@ -170,12 +172,8 @@ export class UIScene extends Phaser.Scene {
       ['cryptos-gained', (p: { amount: number; label?: string }) => this.showCryptoPopup(p.amount, p.label)],
       ['boss-ability-alert', (p: BossAlertPayload) => this.triggerAlertBanner(p.text, p.colorHex)],
       ['targeted-skill-status', (p: TargetedSkillsPayload) => this.targetedButtons.applyStatus(p)],
-      ['hydra-targeting-changed', (active: boolean) => { this.hydraTargeting = active; this.refreshSkillButtons(); }],
-      ['hydra-deployed', () => {
-        this.hydraTargeting = false; const h = this.skillButtons.find((b) => b.id === 'HYDRA_ATTACK');
-        if (h) { h.cooldownMs = Math.round(h.maxCooldownMs * this.currentSkillCdMult); }
-        this.refreshSkillButtons();
-      }],
+      ['hydra-targeting-changed', (active: boolean) => { this.allRangeButtons.hydraTargeting = active; this.refreshSkills(); }],
+      ['hydra-deployed', () => { this.allRangeButtons.markHydraDeployed(this.currentSkillCdMult); this.refreshSkills(); }],
     ];
     handlers.forEach(([ev, fn]) => this.game.events.on(ev, fn));
     const unsubMedia = externalMediaBridge.subscribe(() => this.topHud.refreshAudio(!soundFX.muted, musicEngine.isEnabled()));
@@ -185,17 +183,20 @@ export class UIScene extends Phaser.Scene {
       if (ev.key === 'F9') { this.openContactSheetFromGame(); return; }
       if (ev.key >= '1' && ev.key <= '9' && !this.isModalOpen() && this.towerMenu.handleHotkey(Number(ev.key))) { return; }
       if (ev.key === 'Escape' && this.codex.closeTopLayer()) { return; }
+      if (ev.key === 'Escape' && this.radialMenu.isOpen) { this.radialMenu.close(true); return; }
+      if (ev.key === 'Escape' && this.towerMenu.isOpen) { this.towerMenu.close(true); return; }
       if (ev.key === 'Escape' && this.targetedButtons.targeting) { this.game.events.emit('targeted-skill-cancel'); return; }
-      if (ev.key === 'Escape' && this.hydraTargeting) { this.game.events.emit('hydra-skill-cancel'); return; }
+      if (ev.key === 'Escape' && this.allRangeButtons.hydraTargeting) { this.game.events.emit('hydra-skill-cancel'); return; }
       if (ev.key === 'Escape' || ev.key === 'p' || ev.key === 'P') { this.togglePauseModal(); }
     };
     this.input.keyboard?.on('keydown', onKeyDown);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      unsubMedia(); this.towerMenu.close(false); this.input.keyboard?.off('keydown', onKeyDown);
+      unsubMedia(); this.towerMenu.close(false); this.radialMenu.destroy(); this.input.keyboard?.off('keydown', onKeyDown);
       this.compromisedModal?.destroy(); this.compromisedModal = null; this.phaseVictoryModal?.destroy(); this.phaseVictoryModal = null;
       this.protocolDraftModal?.destroy(); this.protocolDraftModal = null; this.modsModal?.destroy(); this.modsModal = null;
       this.pauseModal?.destroy(); this.pauseModal = null; this.activeCinematic?.destroy(); this.activeCinematic = null;
-      this.codex.destroy(); this.topHud.destroy(); this.targetedButtons.destroy(); this.scale.off(Phaser.Scale.Events.RESIZE, onResize);
+      this.codex.destroy(); this.topHud.destroy(); this.allRangeButtons.destroy(); this.targetedButtons.destroy();
+      this.scale.off(Phaser.Scale.Events.RESIZE, onResize);
       handlers.forEach(([ev, fn]) => this.game.events.off(ev, fn));
     });
   }
@@ -213,6 +214,7 @@ export class UIScene extends Phaser.Scene {
     this.topHud.applyState(state, getUiMetrics(this));
     if (this.bossBar) { updateBossHealthBar(this.bossBar, state.bossHp ?? 0, state.bossMaxHp ?? 0, state.bossName, state.bossArchetype, state.bossColor, state.bossShieldRatio); }
     this.towerMenu.updateState(state.cpu, this.currentModifiers.player.costMult);
+    this.radialMenu.updateState(state.cpu, this.currentModifiers.player.costMult);
   }
 
   private showCryptoPopup(amount: number, label?: string): void {
@@ -221,19 +223,6 @@ export class UIScene extends Phaser.Scene {
       fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#ffe600', stroke: '#00f0ff', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(26).setScale(m.uiScale);
     this.tweens.add({ targets: txt, y: 74 * m.uiScale, alpha: 0, duration: 1350, ease: 'Cubic.easeOut', onComplete: () => txt.destroy() });
-  }
-
-  private refreshSkillButtons(): void {
-    for (const s of this.skillButtons) {
-      const ready = s.cooldownMs <= 0;
-      const isHydraAim = s.id === 'HYDRA_ATTACK' && this.hydraTargeting;
-      drawPurgeButtonVisual(s.ring, s.cooldownMs, s.maxCooldownMs, this.skillPulsePhase, s.color);
-      if (isHydraAim) { s.ring.lineStyle(4, NEON_PALETTE.white, 0.95).strokeCircle(0, 0, 49); }
-      s.subText.setText(isHydraAim ? 'APUNTA' : ready ? 'LISTO' : `${Math.ceil(s.cooldownMs / 1000)}s`)
-        .setColor(isHydraAim ? '#ffffff' : ready ? `#${s.color.toString(16).padStart(6, '0')}` : '#8d9bb3');
-      s.container.setAlpha(ready || isHydraAim ? 1 : 0.72); if (s.container.input) { s.container.input.enabled = ready || isHydraAim; }
-    }
-    this.targetedButtons.redraw(this.skillPulsePhase);
   }
 
   private showProtocolDraftModal(payload: ProtocolDraftPayload): void {
@@ -255,7 +244,7 @@ export class UIScene extends Phaser.Scene {
       { label: '[ NET-CODEX ]', color: NEON_PALETTE.cyan, onClick: () => this.codex.open() },
       { label: '[ SPRITES F9 ]', color: NEON_PALETTE.lime, onClick: () => this.openContactSheetFromGame() },
       { label: '[ REINICIAR ]', color: NEON_PALETTE.red, onClick: () => { this.pauseModal?.destroy(); this.pauseModal = null; this.game.events.emit('restart-game'); } },
-      { label: '[ GUARDAR Y SALIR AL MENÚ ]', color: NEON_PALETTE.yellow, onClick: () => { this.pauseModal?.destroy(); this.pauseModal = null; (this.scene.get('GameScene') as GameScene).saveAndExit(false); } },
+      { label: '[ GUARDAR Y SALIR AL MENÚ ]', color: NEON_PALETTE.yellow, onClick: () => { this.pauseModal?.destroy(); this.pauseModal = null; this.getGame().saveAndExit(false); } },
     ]);
     layoutNeonModal(this.pauseModal, getUiMetrics(this));
   }

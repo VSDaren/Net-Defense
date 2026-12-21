@@ -32,6 +32,7 @@ export class SkillController {
     mapRenderer: MapRenderer,
     hydraHost?: {
       readonly isBlocked: () => boolean;
+      readonly isPointBlocked?: (p: Phaser.Input.Pointer) => boolean;
       readonly isGestureActive: () => boolean;
       readonly getEnemies: () => readonly Enemy[];
       readonly onHydraDeployed: () => void;
@@ -45,6 +46,7 @@ export class SkillController {
     this.corrupted = new CorruptedSkillRunner(scene);
     this.hydra = new HydraFieldController(scene, {
       isBlocked: () => hydraHost?.isBlocked() ?? false,
+      isPointBlocked: (p) => hydraHost?.isPointBlocked?.(p) ?? false,
       isGestureActive: () => hydraHost?.isGestureActive() ?? false,
       getEnemies: () => hydraHost?.getEnemies() ?? [],
       onDeployed: () => hydraHost?.onHydraDeployed(),
